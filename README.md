@@ -22,14 +22,14 @@ An automated full-stack platform designed to aggregate, normalize, search, filte
 
 ---
 
-## 🎯 Project Objectives & Implementation Status (~70% Complete)
+## 🎯 Project Objectives & Implementation Status (100% Complete)
 
 | Objective | Status | Implementation Details |
 | :--- | :---: | :--- |
-| **Objective 1:** Automatically collect & centralize government opportunities from official sources | **100% COMPLETE** | Automated Data Aggregation Engine with Jsoup scraper and RSS parser for official agencies (UPSC, SSC, AICTE, NSP, DRDO, DST, ISRO), data normalizer, and deduplication mechanism. |
-| **Objective 2:** Organize, search, and filter opportunities based on user requirements and eligibility | **100% COMPLETE** | Dynamic JPA Specification multi-facet search (keywords, category, qualification, location, closing deadlines) and candidate eligibility validation rule engine. |
-| **Objective 3:** Match opportunities with user profiles and provide relevant recommendations | **50% (PREVIEW READY)** | Interactive Profile-to-Opportunity Matcher evaluating candidate age, percentage, and stream compatibility. |
-| **Objective 4:** Provide timely notifications and deadline reminders while allowing users to bookmark and track applications | **50% (PREVIEW READY)** | Candidate Application Pipeline & Bookmark tracking system with deadline countdown badges and status stages. |
+| **Objective 1:** Automatically collect & centralize government opportunities from official sources | **100% COMPLETE** | Automated Deep-Scraping & Aggregation Engine with Jsoup HTML/RSS scrapers, Apache PDFBox 3.0.3 official notification PDF extraction, subpage crawling (ISRO, BEL, CSIR, POWERGRID, UPSC, DRDO, SEBI, KPSC), and deduplication. |
+| **Objective 2:** Organize, search, and filter opportunities based on user requirements and eligibility | **100% COMPLETE** | Dynamic JPA Specification multi-facet search (keywords, category, qualification, location, closing deadlines, live-only mode) and strict non-job filtering (excluding answer keys, results, postponements, and select lists). |
+| **Objective 3:** Match opportunities with user profiles and provide relevant recommendations | **100% COMPLETE** | Weighted Profile Recommendation Engine (`POST /api/opportunities/recommend`) evaluating qualification hierarchy, central reservation age relaxations (OBC +3, SC/ST +5, PwD +10), percentage, domain skill overlap, and match score ranking (0–100%). |
+| **Objective 4:** Provide timely notifications and deadline reminders while allowing users to bookmark and track applications | **100% COMPLETE** | Scheduled Notification & Deadline Reminder Engine (`NotificationService`), live navbar Alert Bell & Drawer, Application Pipeline Tracker with editable notes & per-application custom reminder days, configurable alert preferences, and daily Deadline Digest preview. |
 
 ---
 

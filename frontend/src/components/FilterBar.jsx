@@ -91,7 +91,7 @@ export default function FilterBar({ filters, setFilters, onReset }) {
         <div className="mode-description-banner banner-live">
           <ShieldCheck size={16} />
           <span>
-            <strong>Active Live Recruitments:</strong> Showing currently open government cycles with verified, functioning application portals and active deadlines (Nov/Dec 2026 & Feb 2027).
+            <strong>Active Live Recruitments:</strong> Showing verified open government notifications extracted live from official portals &amp; PDFs (BEL, CSIR, POWERGRID, ISRO, UPSC, DRDO, SEBI) alongside active national portals.
           </span>
         </div>
       )}

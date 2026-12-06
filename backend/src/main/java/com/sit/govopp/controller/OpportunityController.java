@@ -2,6 +2,8 @@ package com.sit.govopp.controller;
 
 import com.sit.govopp.dto.EligibilityCheckDto;
 import com.sit.govopp.dto.OpportunityFilterDto;
+import com.sit.govopp.dto.RecommendationRequestDto;
+import com.sit.govopp.dto.RecommendationResultDto;
 import com.sit.govopp.dto.StatsSummaryDto;
 import com.sit.govopp.entity.Opportunity;
 import com.sit.govopp.entity.OpportunityCategory;
@@ -106,5 +108,11 @@ public class OpportunityController {
             @RequestBody EligibilityCheckDto candidateProfile) {
         EligibilityCheckDto.Result result = searchFilterService.evaluateEligibility(id, candidateProfile);
         return ResponseEntity.ok(result);
+    }
+
+    @PostMapping("/recommend")
+    public ResponseEntity<List<RecommendationResultDto>> recommendOpportunities(
+            @RequestBody RecommendationRequestDto profile) {
+        return ResponseEntity.ok(searchFilterService.recommendOpportunities(profile));
     }
 }

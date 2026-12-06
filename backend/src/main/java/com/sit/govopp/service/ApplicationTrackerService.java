@@ -15,11 +15,14 @@ public class ApplicationTrackerService {
 
     private final ApplicationBookmarkRepository bookmarkRepository;
     private final OpportunityRepository opportunityRepository;
+    private final NotificationService notificationService;
 
     public ApplicationTrackerService(ApplicationBookmarkRepository bookmarkRepository,
-                                     OpportunityRepository opportunityRepository) {
+                                     OpportunityRepository opportunityRepository,
+                                     NotificationService notificationService) {
         this.bookmarkRepository = bookmarkRepository;
         this.opportunityRepository = opportunityRepository;
+        this.notificationService = notificationService;
     }
 
     public List<ApplicationBookmark> getBookmarksForUser(String userIdentifier) {
@@ -37,15 +40,19 @@ public class ApplicationTrackerService {
         if (existing.isPresent()) {
             ApplicationBookmark b = existing.get();
             if (notes != null) b.setNotes(notes);
-            return bookmarkRepository.save(b);
+            ApplicationBookmark saved = bookmarkRepository.save(b);
+            notificationService.generateAlertsForUser(user);
+            return saved;
         }
 
         ApplicationBookmark bookmark = new ApplicationBookmark(opp, user, "BOOKMARKED", notes);
-        return bookmarkRepository.save(bookmark);
+        ApplicationBookmark saved = bookmarkRepository.save(bookmark);
+        notificationService.generateAlertsForUser(user);
+        return saved;
     }
 
     @Transactional
-    public ApplicationBookmark updateBookmarkStatus(Long bookmarkId, String newStatus, String notes) {
+    public ApplicationBookmark updateBookmarkStatus(Long bookmarkId, String newStatus, String notes, Integer customReminderDays) {
         ApplicationBookmark bookmark = bookmarkRepository.findById(bookmarkId)
                 .orElseThrow(() -> new IllegalArgumentException("Bookmark not found with id: " + bookmarkId));
 
@@ -55,7 +62,12 @@ public class ApplicationTrackerService {
         if (notes != null) {
             bookmark.setNotes(notes);
         }
-        return bookmarkRepository.save(bookmark);
+        if (customReminderDays != null && customReminderDays > 0) {
+            bookmark.setCustomReminderDays(customReminderDays);
+        }
+        ApplicationBookmark saved = bookmarkRepository.save(bookmark);
+        notificationService.generateAlertsForUser(bookmark.getUserIdentifier());
+        return saved;
     }
 
     @Transactional

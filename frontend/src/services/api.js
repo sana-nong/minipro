@@ -64,6 +64,16 @@ export async function checkEligibility(opportunityId, candidateProfile) {
   return res.json();
 }
 
+export async function recommendOpportunities(profile) {
+  const res = await fetch(`${API_BASE}/opportunities/recommend`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(profile)
+  });
+  if (!res.ok) throw new Error('Failed to generate recommendations');
+  return res.json();
+}
+
 export async function fetchBookmarks(userIdentifier = 'student@sit.ac.in') {
   const res = await fetch(`${API_BASE}/tracker/bookmarks?userIdentifier=${encodeURIComponent(userIdentifier)}`);
   if (!res.ok) throw new Error('Failed to fetch bookmarks');
@@ -80,11 +90,16 @@ export async function addBookmark(opportunityId, notes = '', userIdentifier = 's
   return res.json();
 }
 
-export async function updateBookmark(bookmarkId, status, notes) {
+export async function updateBookmark(bookmarkId, status, notes, customReminderDays) {
+  const payload = {};
+  if (status !== undefined) payload.status = status;
+  if (notes !== undefined) payload.notes = notes;
+  if (customReminderDays !== undefined) payload.customReminderDays = customReminderDays;
+
   const res = await fetch(`${API_BASE}/tracker/bookmark/${bookmarkId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status, notes })
+    body: JSON.stringify(payload)
   });
   if (!res.ok) throw new Error('Failed to update bookmark');
   return res.json();
@@ -95,4 +110,52 @@ export async function removeBookmark(opportunityId, userIdentifier = 'student@si
     method: 'DELETE'
   });
   if (!res.ok) throw new Error('Failed to remove bookmark');
+}
+
+export async function fetchNotifications(userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications?userIdentifier=${encodeURIComponent(userIdentifier)}`);
+  if (!res.ok) throw new Error('Failed to fetch notifications');
+  return res.json();
+}
+
+export async function refreshNotifications(userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/refresh?userIdentifier=${encodeURIComponent(userIdentifier)}`, {
+    method: 'POST'
+  });
+  if (!res.ok) throw new Error('Failed to refresh notifications');
+  return res.json();
+}
+
+export async function markNotificationRead(id) {
+  const res = await fetch(`${API_BASE}/notifications/mark-read/${id}`, { method: 'POST' });
+  if (!res.ok) throw new Error('Failed to mark read');
+}
+
+export async function markAllNotificationsRead(userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/mark-all-read?userIdentifier=${encodeURIComponent(userIdentifier)}`, {
+    method: 'POST'
+  });
+  if (!res.ok) throw new Error('Failed to mark all read');
+}
+
+export async function fetchNotificationPreferences(userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/preferences?userIdentifier=${encodeURIComponent(userIdentifier)}`);
+  if (!res.ok) throw new Error('Failed to fetch reminder preferences');
+  return res.json();
+}
+
+export async function updateNotificationPreferences(preference, userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/preferences?userIdentifier=${encodeURIComponent(userIdentifier)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preference)
+  });
+  if (!res.ok) throw new Error('Failed to update reminder preferences');
+  return res.json();
+}
+
+export async function fetchDigestPreview(userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/digest-preview?userIdentifier=${encodeURIComponent(userIdentifier)}`);
+  if (!res.ok) throw new Error('Failed to load digest preview');
+  return res.json();
 }

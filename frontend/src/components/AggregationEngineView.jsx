@@ -4,11 +4,11 @@ import { triggerSyncAll, triggerSyncSource } from '../services/api';
 
 export default function AggregationEngineView({ sources, onRefreshSources, onRefreshOpportunities, onRefreshStats }) {
   const [logs, setLogs] = useState([
-    `System initialized with ${sources?.length || 27} Verified Government Portals.`,
-    'Multi-Source Data Aggregation Engine: Online (SSL Bypass Active for NIC/Gov Portals).',
-    'Live Portals Online: ISRO, KPSC Karnataka, CSIR India, Bharat Electronics, DRDO RAC, Employment News.',
-    'Regex & NLP Gazette Extraction Service: Ready.',
-    'Deduplication & Cryptographic Normalization Service: Active.'
+    `System initialized with ${sources?.length || 20} Official Government Portals.`,
+    'Multi-Source Data Aggregation Engine: Online (Deep Subpage Crawl + Apache PDFBox Extraction).',
+    'Live Portals Verified: ISRO, BEL, CSIR, POWERGRID, UPSC RSS, DRDO RAC, SEBI, KPSC.',
+    'Honest Deadline & Undisclosed-Window Detection: Active.',
+    'Deduplication & Automatic Notification Alert Generation: Active.'
   ]);
   const [runningSync, setRunningSync] = useState(false);
   const [syncingId, setSyncingId] = useState(null);
@@ -93,7 +93,7 @@ export default function AggregationEngineView({ sources, onRefreshSources, onRef
               Automated Government Data Aggregation Engine
             </h2>
             <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.2rem' }}>
-              Continuously monitors 27 official government portals, gazettes, and feeds (ISRO, KPSC, CSIR, BEL, DRDO, Employment News) with NLP regex extraction and SSL certificate bypass.
+              Continuously monitors {sources?.length || 20} official government portals and extracts exact dates, qualifications, and clauses from HTML subpages and official PDFs using Apache PDFBox.
             </p>
           </div>
 

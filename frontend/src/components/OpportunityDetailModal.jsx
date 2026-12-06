@@ -6,7 +6,8 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
   const [candidateProfile, setCandidateProfile] = useState({
     qualification: 'B.Tech / B.E in Computer Science',
     age: 22,
-    percentage: 75
+    percentage: 75,
+    category: 'General'
   });
 
   const [checkResult, setCheckResult] = useState(null);
@@ -108,7 +109,13 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
                 </strong>
               </div>
               <span className="nlp-verified-tag">
-                NLP / Regex Extracted & Verified
+                {opportunity.dataVerificationMode === 'LIVE_PDF_VERIFIED'
+                  ? 'PDFBox + Official Portal Verified'
+                  : opportunity.dataVerificationMode === 'OFFICIAL_PORTAL_SCHEME'
+                  ? 'Official Government Scheme Portal'
+                  : opportunity.dataVerificationMode === 'GAZETTE_ARCHIVE'
+                  ? 'Official Gazette Benchmark Archive'
+                  : 'Live Official Portal Verified'}
               </span>
             </div>
 
@@ -263,11 +270,19 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
                       </tr>
                       <tr>
                         <th>Age Criteria & Relaxations</th>
-                        <td>Minimum {opportunity.minAge} years, Maximum {opportunity.maxAge} years (Statutory Central/State relaxations applicable)</td>
+                        <td>
+                          {opportunity.minAge != null || opportunity.maxAge != null
+                            ? `Minimum ${opportunity.minAge ?? 18} years, Maximum ${opportunity.maxAge ?? 'As per rules'} years (Statutory Central/State relaxations applicable)`
+                            : 'Refer Official Notification PDF for post-wise age limit & relaxations'}
+                        </td>
                       </tr>
                       <tr>
                         <th>Minimum Qualifying Percentage</th>
-                        <td>{opportunity.minPercentage}% aggregate in qualifying degree</td>
+                        <td>
+                          {opportunity.minPercentage != null
+                            ? `${opportunity.minPercentage}% aggregate in qualifying degree`
+                            : 'As prescribed in Official Notification PDF (No fixed cutoff stated in summary)'}
+                        </td>
                       </tr>
                     </tbody>
                   </table>
@@ -347,6 +362,23 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
                   value={candidateProfile.percentage}
                   onChange={(e) => setCandidateProfile(p => ({ ...p, percentage: Number(e.target.value) }))}
                 />
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Reservation Category</label>
+                <select
+                  className="filter-select"
+                  style={{ width: '100%', marginTop: '0.2rem' }}
+                  value={candidateProfile.category}
+                  onChange={(e) => setCandidateProfile(p => ({ ...p, category: e.target.value }))}
+                >
+                  <option value="General">General / UR</option>
+                  <option value="EWS">EWS</option>
+                  <option value="OBC">OBC (+3 yrs)</option>
+                  <option value="SC">SC (+5 yrs)</option>
+                  <option value="ST">ST (+5 yrs)</option>
+                  <option value="PwD">PwD (+10 yrs)</option>
+                </select>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'flex-end' }}>

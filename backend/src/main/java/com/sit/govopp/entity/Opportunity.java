@@ -28,13 +28,13 @@ public class Opportunity {
     @Column(nullable = false, length = 50)
     private OpportunityCategory category;
 
-    @Column(nullable = false, length = 200)
+    @Column(nullable = false, length = 400)
     private String qualification;
 
-    @Column(length = 100)
+    @Column(length = 200)
     private String field;
 
-    @Column(nullable = false, length = 150)
+    @Column(nullable = false, length = 250)
     private String location;
 
     @Column(columnDefinition = "TEXT", length = 5000)
@@ -47,6 +47,7 @@ public class Opportunity {
     private Integer maxAge;
     private Double minPercentage;
 
+    @Column(length = 300)
     private String applicationFee;
 
     private LocalDate startDate;
@@ -92,6 +93,9 @@ public class Opportunity {
 
     @Column(nullable = false)
     private Boolean deadlineUndisclosed = false;
+
+    @Column(length = 100)
+    private String dataVerificationMode;
 
     @Column(nullable = false, length = 100)
     private String sourceAgency;
@@ -359,6 +363,14 @@ public class Opportunity {
 
     public void setDeadlineUndisclosed(Boolean deadlineUndisclosed) {
         this.deadlineUndisclosed = deadlineUndisclosed;
+    }
+
+    public String getDataVerificationMode() {
+        return dataVerificationMode;
+    }
+
+    public void setDataVerificationMode(String dataVerificationMode) {
+        this.dataVerificationMode = dataVerificationMode;
     }
 
     public String getSourceAgency() {

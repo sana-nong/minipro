@@ -20,7 +20,10 @@ public class ApplicationBookmark {
     @Column(nullable = false, length = 50)
     private String status; // BOOKMARKED, APPLIED, INTERVIEW_SCHEDULED, COMPLETED
 
+    @Column(length = 1000)
     private String notes;
+
+    private Integer customReminderDays = 7;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -87,6 +90,14 @@ public class ApplicationBookmark {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public Integer getCustomReminderDays() {
+        return customReminderDays != null ? customReminderDays : 7;
+    }
+
+    public void setCustomReminderDays(Integer customReminderDays) {
+        this.customReminderDays = customReminderDays;
     }
 
     public LocalDateTime getCreatedAt() {

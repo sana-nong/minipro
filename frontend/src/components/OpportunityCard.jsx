@@ -42,7 +42,7 @@ export default function OpportunityCard({ opportunity, onSelect, isBookmarked, o
               </span>
             </div>
             <span style={{ fontSize: '0.68rem', color: '#15803d', background: '#dcfce7', padding: '0.1rem 0.4rem', borderRadius: '4px', fontWeight: 700 }}>
-              Live Ingestion
+              {opportunity.dataVerificationMode === 'LIVE_PDF_VERIFIED' ? 'PDFBox Verified' : 'Live Ingestion'}
             </span>
           </div>
         )}
@@ -71,7 +71,7 @@ export default function OpportunityCard({ opportunity, onSelect, isBookmarked, o
               <Calendar size={13} />
               <strong>{opportunity.deadline}</strong>
               <span style={{ opacity: 0.85 }}>
-                {daysLeft > 0 ? `(${daysLeft}d left)` : daysLeft === 0 ? '(Last day today)' : '(Gazette Record)'}
+                {daysLeft > 0 ? `(${daysLeft}d left)` : daysLeft === 0 ? '(Last day today)' : '(Closed / Archive)'}
               </span>
             </span>
           )}

@@ -37,10 +37,12 @@ public class ApplicationTrackerController {
     @PutMapping("/bookmark/{id}")
     public ResponseEntity<ApplicationBookmark> updateStatus(
             @PathVariable Long id,
-            @RequestBody Map<String, String> payload) {
-        String status = payload.get("status");
-        String notes = payload.get("notes");
-        return ResponseEntity.ok(trackerService.updateBookmarkStatus(id, status, notes));
+            @RequestBody Map<String, Object> payload) {
+        String status = payload.get("status") != null ? payload.get("status").toString() : null;
+        String notes = payload.get("notes") != null ? payload.get("notes").toString() : null;
+        Integer customReminderDays = payload.get("customReminderDays") != null
+                ? Integer.valueOf(payload.get("customReminderDays").toString()) : null;
+        return ResponseEntity.ok(trackerService.updateBookmarkStatus(id, status, notes, customReminderDays));
     }
 
     @DeleteMapping("/bookmark/{opportunityId}")
