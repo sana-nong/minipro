@@ -234,9 +234,12 @@ public class PdfExtractionService {
     }
 
     public int[] extractAgeRange(String text) {
-        if (text == null) return null;
-        Pattern pRange = Pattern.compile("(?i)(?:age\\s*(?:limit)?\\s*[:\\-]?\\s*|between\\s+)(\\d{2})\\s*(?:to|\\-|and)\\s*(\\d{2})\\s*years?");
-        Matcher mRange = pRange.matcher(text);
+        if (text == null || text.isBlank()) return null;
+        String head = text.length() > 12000 ? text.substring(0, 12000) : text;
+
+        // 1. Explicit range: "between 18 and 28 years" / "age limit: 21-35 years"
+        Pattern pRange = Pattern.compile("(?i)(?:age\\s*(?:limit)?\\s*[:\\-]?\\s*|between\\s+)(\\d{2})\\s*(?:to|\\-|and)\\s*(\\d{2})\\s*(?:years?|yrs?)");
+        Matcher mRange = pRange.matcher(head);
         if (mRange.find()) {
             int min = Integer.parseInt(mRange.group(1));
             int max = Integer.parseInt(mRange.group(2));
@@ -244,15 +247,56 @@ public class PdfExtractionService {
                 return new int[]{min, max};
             }
         }
-        Pattern pMax = Pattern.compile("(?i)(?:upper\\s+age\\s+limit|maximum\\s+age|max\\.?\\s+age|not\\s+exceeding|age\\s+limit)\\s*[:\\-]?(?:\\s*is)?\\s*(\\d{2})\\s*years?");
-        Matcher mMax = pMax.matcher(text);
-        if (mMax.find()) {
-            int max = Integer.parseInt(mMax.group(1));
-            if (max >= 21 && max <= 65) {
-                return new int[]{18, max};
+
+        List<Integer> detectedUpperLimits = new ArrayList<>();
+
+        // 2. Narrative patterns:
+        //    "shall not exceed 25 years", "should not be more than 29 years",
+        //    "upper age limit ... is 32 years", "AGE: 40 years for UR", "Maximum 25 Years"
+        Pattern pNarrative = Pattern.compile(
+                "(?i)(?:(?:upper|maximum|max\\.?)\\s+age\\s*(?:limit)?[^.\\n]{0,65}?(?:is|are|:|\\-|exceed|than)?\\s*|shall\\s+not\\s+exceed\\s+|should\\s+not\\s+be\\s+more\\s+than\\s+|not\\s+exceeding\\s+|\\bage\\s*[:\\-]\\s*|\\bmaximum\\s+)(\\d{2})\\s*(?:years?|yrs?)\\b");
+        Matcher mNar = pNarrative.matcher(head);
+        while (mNar.find()) {
+            String ctx = head.substring(Math.max(0, mNar.start() - 35), Math.min(head.length(), mNar.end() + 25)).toLowerCase();
+            if (isNonAgeLimitContext(ctx)) continue;
+            int age = Integer.parseInt(mNar.group(1));
+            if (age >= 21 && age <= 62) {
+                detectedUpperLimits.add(age);
             }
         }
+
+        // 3. Table-formatted age limits (e.g., "Upper age limit as on 01.11.2026 ... 36 years" or "28 ??? / Years")
+        Pattern pTableHeader = Pattern.compile("(?i)(?:upper\\s+age\\s+limit|maximum\\s+age)");
+        Matcher mHeader = pTableHeader.matcher(head);
+        if (mHeader.find()) {
+            int windowEnd = Math.min(head.length(), mHeader.end() + 900);
+            String tableSlice = head.substring(mHeader.end(), windowEnd);
+            Pattern pCellAge = Pattern.compile("(?i)\\b(\\d{2})\\s*(?:[^\\d\\s]{1,15}\\s*/\\s*)?(?:years?|yrs?)\\b");
+            Matcher mCell = pCellAge.matcher(tableSlice);
+            while (mCell.find()) {
+                String cellCtx = tableSlice.substring(Math.max(0, mCell.start() - 40), Math.min(tableSlice.length(), mCell.end() + 45)).toLowerCase();
+                if (isNonAgeLimitContext(cellCtx) || cellCtx.contains("reserved for") || cellCtx.contains("obc") || cellCtx.contains("sc/")) {
+                    continue;
+                }
+                int age = Integer.parseInt(mCell.group(1));
+                if (age >= 21 && age <= 62) {
+                    detectedUpperLimits.add(age);
+                }
+            }
+        }
+
+        if (!detectedUpperLimits.isEmpty()) {
+            int maxUpper = Collections.max(detectedUpperLimits);
+            return new int[]{18, maxUpper};
+        }
         return null;
+    }
+
+    private boolean isNonAgeLimitContext(String lowerCtx) {
+        return lowerCtx.contains("relax") || lowerCtx.contains("experience")
+                || lowerCtx.contains("tenure") || lowerCtx.contains("service")
+                || lowerCtx.contains("extend") || lowerCtx.contains("period")
+                || lowerCtx.contains("retire") || lowerCtx.contains("bond");
     }
 
     public Double extractMinPercentage(String text) {

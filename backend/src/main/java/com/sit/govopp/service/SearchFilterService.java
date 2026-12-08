@@ -252,9 +252,12 @@ public class SearchFilterService {
         Integer effectiveMaxAge = opp.getMaxAge() != null ? opp.getMaxAge() + ageRelaxation : null;
 
         if (profile.getAge() != null) {
-            if (opp.getMinAge() != null && profile.getAge() < opp.getMinAge()) {
+            if (profile.getAge() < 16 || profile.getAge() > 62) {
                 eligible = false;
-                mismatchReasons.add("Age below minimum limit: Candidate (" + profile.getAge() + " yrs) < required " + opp.getMinAge() + " yrs.");
+                mismatchReasons.add("Age out of statutory bounds: Candidate age (" + profile.getAge() + " yrs) must be between 16 and 62 years for public sector/academic notices.");
+            } else if (opp.getMinAge() != null && profile.getAge() < opp.getMinAge()) {
+                eligible = false;
+                mismatchReasons.add("Age criteria failed: Candidate age (" + profile.getAge() + " yrs) is less than required minimum " + opp.getMinAge() + " yrs.");
             } else if (effectiveMaxAge != null && profile.getAge() > effectiveMaxAge) {
                 eligible = false;
                 String relaxNote = ageRelaxation > 0 ? " (including +" + ageRelaxation + " yrs " + profile.getReservationCategory() + " relaxation)" : "";
@@ -265,8 +268,8 @@ public class SearchFilterService {
                 matchReasons.add("Age criteria met (" + (opp.getMinAge() != null ? opp.getMinAge() : 18)
                         + "–" + (effectiveMaxAge != null ? effectiveMaxAge : "Any") + " yrs" + relaxNote + ").");
             } else {
-                score += 15;
-                matchReasons.add("Age limit not restricted in portal summary (verify exact clause in official PDF).");
+                score += 12;
+                matchReasons.add("Age limit varies by post/scheme — verify exact age cutoff in Official Notification PDF.");
             }
         }
 
