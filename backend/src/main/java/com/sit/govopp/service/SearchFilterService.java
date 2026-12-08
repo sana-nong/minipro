@@ -471,19 +471,22 @@ public class SearchFilterService {
 
     private String normalizeQualToken(String raw) {
         if (raw == null) return "";
-        return " " + raw.toLowerCase()
+        String pre = raw
+                .replaceAll("(?<!(?:WILL|TO|SHALL|MUST|SHOULD|MAY|CAN|NOT)\\s)\\bBE\\b", " b_e ")
+                .replaceAll("(?<!(?:TO|FOR|BY|WITH|AT)\\s)\\bME\\b", " m_e ");
+        return " " + pre.toLowerCase()
                 .replaceAll("b\\.\\s*tech", " btech ")
                 .replaceAll("m\\.\\s*tech", " mtech ")
                 .replaceAll("b\\.\\s*sc", " bsc ")
                 .replaceAll("m\\.\\s*sc", " msc ")
                 .replaceAll("b\\.\\s*com", " bcom ")
                 .replaceAll("m\\.\\s*com", " mcom ")
-                .replaceAll("b\\.\\s*a\\b", " ba ")
-                .replaceAll("m\\.\\s*a\\b", " ma ")
-                .replaceAll("b\\.\\s*e\\b", " be ")
-                .replaceAll("m\\.\\s*e\\b", " me ")
+                .replaceAll("b\\.\\s*a\\b", " b_a ")
+                .replaceAll("m\\.\\s*a\\b", " m_a ")
+                .replaceAll("b\\.\\s*e\\.?\\b|\\bbe\\s*/|/\\s*be\\b", " b_e ")
+                .replaceAll("m\\.\\s*e\\.?\\b|\\bme\\s*/|/\\s*me\\b", " m_e ")
                 .replaceAll("ph\\.\\s*d", " phd ")
-                .replaceAll("[^a-z0-9+\\s]", " ")
+                .replaceAll("[^a-z0-9_+\\s]", " ")
                 .replaceAll("\\s+", " ")
                 .trim() + " ";
     }
@@ -495,135 +498,109 @@ public class SearchFilterService {
         if (candQualRaw == null || candQualRaw.isBlank()) return null;
 
         String cand = normalizeQualToken(candQualRaw);
-        String oppTxt = normalizeQualToken(oppTextRaw);
+        // General track-by-track qualification compatibility check (works for single-post & multi-post notices)
+        String[] rawTracks = (opp.getQualification() != null ? opp.getQualification() : "").split("\\|");
+        String firstMismatch = null;
+        for (String rawTrack : rawTracks) {
+            String track = normalizeQualToken(rawTrack + " " + (opp.getTitle() != null ? opp.getTitle() : ""));
+            String trackResult = checkSingleTrackCompatibility(cand, candQualRaw, track, opp);
+            if (trackResult == null) {
+                return null;
+            }
+            if (firstMismatch == null) {
+                firstMismatch = trackResult;
+            }
+        }
+        return firstMismatch != null ? firstMismatch : mismatchMsg(opp, candQualRaw);
+    }
 
+    private String checkSingleTrackCompatibility(String cand, String candQualRaw, String oppTxt, Opportunity opp) {
         boolean candPhd = cand.contains(" phd ") || cand.contains(" doctorate ");
         boolean candMedical = cand.contains(" mbbs ") || cand.contains(" md ") || cand.contains(" medical ") || cand.contains(" dnb ")
                 || cand.contains(" doctor of medicine ") || cand.contains(" diplomate national board ");
         boolean candPsych = cand.contains(" psychology ") || cand.contains(" counselling ") || cand.contains(" counseling ");
-        boolean candFinance = cand.contains(" ca ") || cand.contains(" cma ") || cand.contains(" icwa ") || cand.contains(" chartered ") || cand.contains(" mcom ") || cand.contains(" bcom ") || cand.contains(" finance ") || cand.contains(" sas ");
+        boolean candFinance = cand.contains(" ca ") || cand.contains(" cma ") || cand.contains(" icwa ") || cand.contains(" chartered ")
+                || cand.contains(" mcom ") || cand.contains(" bcom ") || cand.contains(" finance ") || cand.contains(" sas ");
         boolean candMca = cand.contains(" mca ");
         boolean candMsc = cand.contains(" msc ");
-        boolean candPg = candPhd || candMca || candMsc || cand.contains(" mtech ") || cand.contains(" me ") || cand.contains(" mba ") || cand.contains(" ma ") || cand.contains(" post graduate ") || cand.contains(" postgraduate ") || cand.contains(" master ");
-        boolean candEng = cand.contains(" btech ") || cand.contains(" be ") || cand.contains(" engineering ") || cand.contains(" mtech ") || cand.contains(" me ");
+        boolean candPg = candPhd || candMca || candMsc || cand.contains(" mtech ") || cand.contains(" m_e ")
+                || cand.contains(" mba ") || cand.contains(" m_a ") || cand.contains(" post graduate ")
+                || cand.contains(" postgraduate ") || cand.contains(" master ");
+        boolean candEng = cand.contains(" btech ") || cand.contains(" b_e ") || cand.contains(" engineering ")
+                || cand.contains(" mtech ") || cand.contains(" m_e ");
         boolean candGrad = candPg || candEng || candMedical || candFinance
-                || cand.contains(" bsc ") || cand.contains(" bca ") || cand.contains(" bba ") || cand.contains(" bms ") || cand.contains(" ba ")
+                || cand.contains(" bsc ") || cand.contains(" bca ") || cand.contains(" bba ") || cand.contains(" bms ") || cand.contains(" b_a ")
                 || cand.contains(" graduate ") || cand.contains(" bachelor ") || cand.contains(" degree ");
         boolean candDiploma = cand.contains(" diploma ") || cand.contains(" polytechnic ");
         boolean candIti = cand.contains(" iti ") || cand.contains(" ncvt ") || cand.contains(" scvt ");
-        boolean cand12 = candGrad || candDiploma || cand.contains(" 12th ") || cand.contains(" 10+2 ") || cand.contains(" hsc ") || cand.contains(" intermediate ") || cand.contains(" higher secondary ");
+        boolean cand12 = candGrad || candDiploma || cand.contains(" 12th ") || cand.contains(" 10+2 ")
+                || cand.contains(" hsc ") || cand.contains(" intermediate ") || cand.contains(" higher secondary ");
         boolean cand10 = cand12 || candIti || cand.contains(" 10th ") || cand.contains(" matric ") || cand.contains(" sslc ");
 
-        // 1. Multi-post advertisements: eligible if candidate satisfies ANY post stream in the notice
-        if (oppTxt.contains(" multi post ") || (oppTxt.contains(" security officer ") && oppTxt.contains(" mts "))) {
-            // CSIR Combined Advt: MTS/Driver (10th), JHT (Master's + Translation), Security Officer/SA (Ex-Servicemen)
-            return cand10 ? null : mismatchMsg(opp, candQualRaw);
+        // Specialized domains
+        if (oppTxt.contains(" ex servicem") || oppTxt.contains(" ex-servicem") || oppTxt.contains(" jco ")) {
+            boolean matchesEsm = cand.contains(" ex servicem") || cand.contains(" servicemen ") || cand.contains(" jco ")
+                    || cand.contains(" army ") || cand.contains(" defence ") || cand.contains(" paramilitary ");
+            if (matchesEsm) return null;
+            return "Qualification mismatch: Requires Ex-Servicemen JCO / Defence Security qualification; entered '" + candQualRaw + "'.";
         }
 
-        // 2. Specialized Ex-Servicemen Security post (CSIR-CMERI Security Assistant)
-        if ((oppTxt.contains(" ex servicem") || oppTxt.contains(" ex-servicem")) && oppTxt.contains(" jco ") && !oppTxt.contains(" mts ")) {
-            boolean matchesEsm = cand.contains(" ex servicem") || cand.contains(" servicemen ") || cand.contains(" jco ") || cand.contains(" army ") || cand.contains(" defence ") || cand.contains(" paramilitary ");
-            return matchesEsm ? null : "Qualification mismatch: Requires Ex-Servicemen JCO (Army/Paramilitary with 5 yrs security experience); entered '" + candQualRaw + "'.";
-        }
-
-        // 3. Medical Specialist / Medical Officer posts (BEL MO, UPSC Advt 14/2026)
-        if (oppTxt.contains(" mbbs ") || oppTxt.contains(" medical officer ") || oppTxt.contains(" bacteriology ") || oppTxt.contains(" microbiology ") || oppTxt.contains(" doctor of medicine ")) {
-            if (!candMedical) {
-                return mismatchMsg(opp, candQualRaw);
-            }
-            if ((oppTxt.contains(" doctor of medicine ") || oppTxt.contains(" dnb ")) && !(cand.contains(" md ") || cand.contains(" dnb ") || cand.contains(" doctor of medicine ") || cand.contains(" diplomate national board ") || candPhd || candMsc)) {
+        if (oppTxt.contains(" mbbs ") || oppTxt.contains(" medical officer ") || oppTxt.contains(" bacteriology ")
+                || oppTxt.contains(" microbiology ") || oppTxt.contains(" doctor of medicine ")) {
+            if (!candMedical) return mismatchMsg(opp, candQualRaw);
+            if ((oppTxt.contains(" doctor of medicine ") || oppTxt.contains(" dnb "))
+                    && !(cand.contains(" md ") || cand.contains(" dnb ") || cand.contains(" doctor of medicine ")
+                         || cand.contains(" diplomate national board ") || candPhd || candMsc)) {
                 return "Qualification mismatch: Requires PG Medical / MD / DNB / M.Sc+Ph.D specialist degree (Entered '" + candQualRaw + "').";
             }
             return null;
         }
 
-        // 4. Clinical Psychology Counsellor (SEBI)
         if (oppTxt.contains(" psychology ") || oppTxt.contains(" counsellor ")) {
-            boolean ok = candPsych || (candPg && (cand.contains(" ma ") || cand.contains(" msc ") || cand.contains(" post graduate ") || cand.contains(" mba ")));
+            boolean ok = candPsych || (candPg && (cand.contains(" m_a ") || cand.contains(" msc ") || cand.contains(" post graduate ") || cand.contains(" mba ")));
             return ok ? null : mismatchMsg(opp, candQualRaw);
         }
 
-        // 5. CA / CMA Intermediate (BEL MIT)
-        if (oppTxt.contains(" cma ") || oppTxt.contains(" chartered accountant ") || oppTxt.contains(" icwa ")) {
+        if ((oppTxt.contains(" cma ") || oppTxt.contains(" chartered accountant ") || oppTxt.contains(" icwa "))
+                && !oppTxt.contains(" any discipline ") && !oppTxt.contains(" graduate in any ")) {
             return (candFinance || cand.contains(" mcom ")) ? null : mismatchMsg(opp, candQualRaw);
         }
 
-        // 6. ISRO Deputation / Any Graduate in any discipline
-        if (oppTxt.contains(" graduate in any discipline ") || (oppTxt.contains(" accounts officer ") && oppTxt.contains(" graduate "))) {
-            return candGrad ? null : mismatchMsg(opp, candQualRaw);
-        }
+        // General multi-level eligibility flags parsed directly from notice text
+        boolean allows10 = oppTxt.contains(" 10th") || oppTxt.contains(" matric") || oppTxt.contains(" sslc ");
+        boolean allows12 = oppTxt.contains(" 10+2 ") || oppTxt.contains(" 12th ") || oppTxt.contains(" higher secondary ");
+        boolean allowsIti = oppTxt.contains(" iti ") || oppTxt.contains(" ncvt ") || oppTxt.contains(" scvt ");
+        boolean allowsDiploma = oppTxt.contains(" diploma ");
+        boolean allowsAnyGrad = oppTxt.contains(" any discipline ") || oppTxt.contains(" any degree ") || oppTxt.contains(" general stream ")
+                || (oppTxt.contains(" bsc ") && !oppTxt.contains(" bsc engg ") && !oppTxt.contains(" bsc engineering "))
+                || oppTxt.contains(" bcom ") || oppTxt.contains(" bba ") || oppTxt.contains(" bms ") || oppTxt.contains(" b_a ") || oppTxt.contains(" undergraduate ")
+                || ((oppTxt.contains(" degree ") || oppTxt.contains(" graduate ") || oppTxt.contains(" bachelor "))
+                    && !oppTxt.contains(" btech ") && !oppTxt.contains(" b_e ") && !oppTxt.contains(" engg ") && !oppTxt.contains(" engineering "));
+        boolean allowsEng = oppTxt.contains(" btech ") || oppTxt.contains(" b_e ") || oppTxt.contains(" engineering ") || oppTxt.contains(" engg ");
+        boolean allowsMca = oppTxt.contains(" mca ");
+        boolean allowsMsc = oppTxt.contains(" msc ");
+        boolean allowsPg = oppTxt.contains(" post graduate ") || oppTxt.contains(" postgraduate ") || oppTxt.contains(" master ") || oppTxt.contains(" mtech ") || allowsMsc || allowsMca;
+        boolean allowsPhd = oppTxt.contains(" phd ");
 
-        // 7. Apprentice (BEL Walk-In Apprentice / NATS 2.0)
-        if (oppTxt.contains(" apprentice ")) {
-            boolean allowsGeneralGrad = oppTxt.contains(" bsc ") || oppTxt.contains(" general stream ");
-            boolean allowsDiploma = oppTxt.contains(" diploma ");
-            boolean allowsIti = oppTxt.contains(" iti ") || oppTxt.contains(" ncvt ");
-            boolean ok = candEng || (allowsGeneralGrad && candGrad) || (allowsDiploma && candDiploma) || (allowsIti && candIti);
-            if (!ok) return mismatchMsg(opp, candQualRaw);
-            if (candEng && !allowsGeneralGrad) {
-                // Only Graduate Engineering -> check branch
-                return checkEngineeringBranchCompatibility(cand, oppTxt, opp, candQualRaw);
-            }
-            if (candEng) {
-                return checkEngineeringBranchCompatibility(cand, oppTxt, opp, candQualRaw);
-            }
-            return null;
-        }
+        if (allows10 && cand10) return null;
+        if (allows12 && cand12 && (!candEng || !allowsEng)) return null;
+        if (allowsIti && candIti) return null;
+        if (allowsDiploma && candDiploma) return null;
+        if (allowsAnyGrad && candGrad && !(candEng && allowsEng)) return null;
 
-        // 8. Doctoral Fellowship (PMRF)
-        if (oppTxt.contains(" phd ") || oppTxt.contains(" pmrf ")) {
-            boolean ok = candPhd || (candEng && oppTxt.contains(" btech ")) || (candMsc && oppTxt.contains(" msc ")) || (cand.contains(" mtech ") && oppTxt.contains(" mtech "));
-            return ok ? null : mismatchMsg(opp, candQualRaw);
+        if (allowsEng) {
+            if (candEng) return checkEngineeringBranchCompatibility(cand, oppTxt, opp, candQualRaw);
+            if (allowsMca && candMca) return null;
+            if (allowsMsc && candMsc) return null;
+            if (allowsAnyGrad && candGrad) return null;
         }
+        if (allowsPg && candPg) return null;
+        if (allowsPhd && candPhd) return null;
 
-        // 9. DST INSPIRE (10+2 Top 1% Science OR PG Science/Engg)
-        if (oppTxt.contains(" inspire ")) {
-            boolean ok = candGrad || cand12;
-            return ok ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 10. Engineering + Optional MCA/M.Sc/Diploma posts (BEL, POWERGRID, HAL, NIC, DRDO, ISRO)
-        if (oppTxt.contains(" btech ") || oppTxt.contains(" be ") || oppTxt.contains(" engineering ") || oppTxt.contains(" engg ")) {
-            if (candMca && oppTxt.contains(" mca ")) return null;
-            if (candMsc && oppTxt.contains(" msc ")) return null;
-            if (candDiploma && oppTxt.contains(" diploma ")) return null;
-            if (candEng) {
-                return checkEngineeringBranchCompatibility(cand, oppTxt, opp, candQualRaw);
-            }
-            if ((oppTxt.contains(" any discipline ") || oppTxt.contains(" any degree ")) && candGrad) return null;
-            return mismatchMsg(opp, candQualRaw);
-        }
-
-        // 11. Pure Master's / PG
-        if (oppTxt.contains(" master ") || oppTxt.contains(" mtech ") || oppTxt.contains(" msc ")) {
-            return candPg ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 12. Pure Diploma
-        if (oppTxt.contains(" diploma ")) {
-            return (candDiploma || candEng) ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 13. 10+2 / Higher Secondary (e.g. NSP Schemes)
-        if (oppTxt.contains(" 10+2 ") || oppTxt.contains(" 12th ") || oppTxt.contains(" higher secondary ")) {
-            return cand12 ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 14. 10th / Matriculation
-        if (oppTxt.contains(" 10th ") || oppTxt.contains(" matric ") || oppTxt.contains(" sslc ")) {
-            return cand10 ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 15. General Bachelor's Degree / Graduate
-        if (oppTxt.contains(" degree ") || oppTxt.contains(" graduate ") || oppTxt.contains(" bachelor ")) {
-            return candGrad ? null : mismatchMsg(opp, candQualRaw);
-        }
-
-        // 16. Fallback when notification genuinely defers qualification to external PDF ("as prescribed")
         if (oppTxt.contains(" prescribed in ") || oppTxt.contains(" as per respective ")) {
             return candGrad ? null : mismatchMsg(opp, candQualRaw);
         }
-        return candGrad ? null : mismatchMsg(opp, candQualRaw);
+        return mismatchMsg(opp, candQualRaw);
     }
 
     private String checkEngineeringBranchCompatibility(String cand, String oppTxt, Opportunity opp, String candQualRaw) {
@@ -638,7 +615,8 @@ public class SearchFilterService {
             return null;
         }
 
-        boolean oppNamesBranches = oppTxt.contains(" computer ") || oppTxt.contains(" electronics ") || oppTxt.contains(" electrical ") || oppTxt.contains(" mechanical ") || oppTxt.contains(" civil ");
+        boolean oppNamesBranches = oppTxt.contains(" computer ") || oppTxt.contains(" electronics ") || oppTxt.contains(" electrical ")
+                || oppTxt.contains(" mechanical ") || oppTxt.contains(" civil ") || oppTxt.contains(" ece ") || oppTxt.contains(" mech ") || oppTxt.contains(" cse ");
         if (!oppNamesBranches) return null;
 
         boolean oppCs = oppTxt.contains(" computer ") || oppTxt.contains(" information technology ");

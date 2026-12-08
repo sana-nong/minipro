@@ -21,8 +21,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Extracts statutory details (deadlines, qualifications, age limits, percentage cutoffs,
- * reservation categories, fees, and verbatim clauses) from official Government PDFs via PDFBox.
+ * General-purpose statutory PDF & notice parser using Apache PDFBox.
+ * Dynamically extracts deadlines, multi-post qualifications, age limits,
+ * percentage cutoffs, category reservations, and fees from any Indian
+ * Government / PSU notification without notice-specific hardcoding.
  */
 @Service
 public class PdfExtractionService {
@@ -123,7 +125,8 @@ public class PdfExtractionService {
         ParsedNotificationDetails d = new ParsedNotificationDetails();
         if (text == null || text.isBlank()) return d;
 
-        String flat = text.replaceAll("\\s+", " ").trim();
+        String englishText = stripBilingualNoise(text);
+        String flat = englishText.replaceAll("\\s+", " ").trim();
         String noticeBody = splitBeforeApplicationForm(flat);
 
         d.closingDate = extractClosingDate(noticeBody);
@@ -136,9 +139,9 @@ public class PdfExtractionService {
         d.minPercentage = extractMinPercentage(noticeBody);
         d.relaxedMinPercentage = extractRelaxedMinPercentage(noticeBody, d.minPercentage);
         d.applicationFee = cleanFeeText(extractApplicationFee(noticeBody));
-        d.qualificationSummary = cleanExtractedText(extractQualification(noticeBody));
+        d.qualificationSummary = extractQualification(noticeBody);
         d.deadlineClause = cleanExtractedText(extractSentenceMatching(noticeBody,
-                "(?i)(last\\s+date\\s+(?:for|of)|closing\\s+date\\s+(?:for|of)|extended\\s+(?:till|upto|up\\s+to)|remain\\s+open\\s+from|walk\\s*[\\-–]?\\s*in\\s+interview\\s+drive|on\\s+or\\s+before)",
+                "(?i)(last\\s+date\\s+(?:for|of)|closing\\s+date\\s+(?:for|of)|extended\\s+(?:till|upto|up\\s+to)|remain\\s+open\\s+from|walk\\s*[\\-–—]?\\s*in\\s+interview\\s+drive|on\\s+or\\s+before)",
                 320));
         d.eligibilityClause = cleanExtractedText(extractSentenceMatching(noticeBody,
                 "(?i)(essential\\s+qualification|educational\\s+qualification|minimum\\s+qualification|eligibility\\s+criteria|candidates?\\s+must\\s+(?:possess|hold|have\\s+passed))",
@@ -149,6 +152,25 @@ public class PdfExtractionService {
         d.urOnlyPost = catInfo.urOnlyPost;
         d.pwbdSuitable = catInfo.pwbdSuitable;
         return d;
+    }
+
+    /**
+     * Strips Unicode Hindi/Devanagari characters and legacy KrutiDev OCR tokens (~, ^, {, }, \, |)
+     * while preserving valid English text, dates, percentages, and currency symbols.
+     */
+    private String stripBilingualNoise(String raw) {
+        String asciiClean = raw.replaceAll("[^\\x20-\\x7E₹–—•\\n]", " ");
+        StringBuilder sb = new StringBuilder(asciiClean.length());
+        for (String token : asciiClean.split("(?<=\\s)|(?=\\s)")) {
+            if (token.matches(".*[\\~\\^\\{\\}\\\\|`\"].*")
+                    || token.matches(".*\\.{2,}[A-Za-z].*")
+                    || (token.contains("@") && !token.matches("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$"))) {
+                sb.append(" ");
+            } else {
+                sb.append(token);
+            }
+        }
+        return sb.toString().replaceAll("[ ]{2,}", " ").replaceAll("\\n{2,}", "\n").trim();
     }
 
     private String splitBeforeApplicationForm(String flat) {
@@ -169,10 +191,7 @@ public class PdfExtractionService {
                 .replaceAll("\\s+", " ")
                 .replaceAll("^[,;:.\\-&\\s/]+", "")
                 .trim();
-        if (cleaned.length() < 12) return null;
-        long weirdCount = cleaned.chars().filter(c -> c == '~' || c == '^' || c == '\\' || c == '|' || c == '}').count();
-        if (weirdCount > 3 || (cleaned.contains("~") && cleaned.contains("@"))) return null;
-        return cleaned;
+        return cleaned.length() < 12 ? null : cleaned;
     }
 
     private String cleanFeeText(String s) {
@@ -190,8 +209,7 @@ public class PdfExtractionService {
         if (text == null || text.isBlank()) return null;
 
         // Priority 1: Explicit range like "remain open from November 16, 2026 to December 15, 2026"
-        Pattern openRange = Pattern.compile("(?i)(?:remain\\s+open|open|applications?\\s+accepted)\\s+from\\s+((?:[^.\\n;]|\\.(?=\\d)){6,90})");
-        Matcher mRange = openRange.matcher(text);
+        Matcher mRange = Pattern.compile("(?i)(?:remain\\s+open|open|applications?\\s+accepted)\\s+from\\s+((?:[^.\\n;]|\\.(?=\\d)){6,90})").matcher(text);
         if (mRange.find()) {
             List<LocalDate> rangeDates = parseAllDates(mRange.group(1));
             if (rangeDates.size() >= 2) {
@@ -199,20 +217,21 @@ public class PdfExtractionService {
             }
         }
 
-        // Priority 2: Explicit extension/closing/last-date clauses allowing DD.MM.YYYY dots
+        // Priority 2: Explicit extension clauses
         List<LocalDate> extensionDates = collectContextualDates(text,
                 "(?i)(?:extended\\s+(?:till|upto|up\\s+to))\\s*[:\\-]?\\s*(?:is\\s+)?((?:[^.\\n;]|\\.(?=\\d|\\s*[A-Za-z]*\\d)){5,110})");
         LocalDate pickedExt = selectPreferredDate(extensionDates);
         if (pickedExt != null) return pickedExt;
 
+        // Priority 3: Standard closing / last date clauses
         List<LocalDate> closingDates = collectContextualDates(text,
                 "(?i)(?:last\\s+date(?:\\s+(?:for|of)\\s+(?:receipt|submission|online|application)[^:\\n;]{0,65})?|closing\\s+date(?:\\s+for\\s+[^:\\n;]{0,65})?|on\\s+or\\s+before|closes\\s+on)\\s*[:\\-]?\\s*(?:is\\s+)?((?:[^.\\n;]|\\.(?=\\d|[a-zA-Z]{1,3}\\.\\s*\\d)){5,125})");
         LocalDate pickedClose = selectPreferredDate(closingDates);
         if (pickedClose != null) return pickedClose;
 
-        // Priority 3: Walk-in interview / selection schedule date (handle en-dash/hyphen/spaces)
+        // Priority 4: Walk-in interview / selection schedule date
         List<LocalDate> walkInDates = collectContextualDates(text,
-                "(?i)(?:walk[\\s\\-–—]*in[\\s\\-–—]*(?:interview|selection)(?:\\s+drive\\s+schedule)?[^\\n;]{0,160})");
+                "(?i)(?:walk[\\s\\-–—]*in[\\s\\-–—]*(?:interview|selection)(?:\\s+drive\\s+schedule)?[^\\n;]{0,280})");
         return selectPreferredDate(walkInDates);
     }
 
@@ -239,9 +258,9 @@ public class PdfExtractionService {
 
     public LocalDate extractOpeningDate(String text) {
         if (text == null || text.isBlank()) return null;
-        Pattern ctx = Pattern.compile(
-                "(?i)(?:remain\\s+open\\s+from|opening\\s+date|date\\s+of\\s+(?:release|publication|advertisement)|commencement\\s+of\\s+on-?line|dated)\\s*[:\\-]?\\s*((?:[^.\\n;]|\\.(?=\\d)){5,65})");
-        Matcher m = ctx.matcher(text);
+        Matcher m = Pattern.compile(
+                "(?i)(?:remain\\s+open\\s+from|opening\\s+date|date\\s+of\\s+(?:release|publication|advertisement)|commencement\\s+of\\s+on-?line|dated)\\s*[:\\-]?\\s*((?:[^.\\n;]|\\.(?=\\d)){5,65})"
+        ).matcher(text);
         while (m.find()) {
             List<LocalDate> found = parseAllDates(m.group(1));
             if (!found.isEmpty()) return found.get(0);
@@ -253,7 +272,6 @@ public class PdfExtractionService {
         List<LocalDate> dates = new ArrayList<>();
         if (text == null) return dates;
 
-        // DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY
         Matcher m1 = Pattern.compile("\\b(\\d{1,2})[./-](\\d{1,2})[./-](20\\d{2})\\b").matcher(text);
         while (m1.find()) {
             try {
@@ -266,7 +284,6 @@ public class PdfExtractionService {
             } catch (Exception ignored) {}
         }
 
-        // DD Month YYYY (12 December 2026 / 21st Dec-2026 / 10-Apr-2026)
         Matcher m2 = Pattern.compile("(?i)\\b(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s-]+|\\s+of\\s+)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[.,\\s-]+(20\\d{2})\\b").matcher(text);
         while (m2.find()) {
             try {
@@ -277,7 +294,6 @@ public class PdfExtractionService {
             } catch (Exception ignored) {}
         }
 
-        // Month DD, YYYY (November 16, 2026)
         Matcher m3 = Pattern.compile("(?i)\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?[,\\s]+(20\\d{2})\\b").matcher(text);
         while (m3.find()) {
             try {
@@ -307,12 +323,12 @@ public class PdfExtractionService {
         List<Integer> urUpperLimits = new ArrayList<>();
         List<Integer> fallbackLimits = new ArrayList<>();
 
-        Pattern pNarrative = Pattern.compile(
-                "(?i)(?:(?:upper|maximum|max\\.?)\\s+age\\s*(?:limit)?[^.\\n]{0,65}?(?:is|are|:|\\-|exceed|than)?\\s*|shall\\s+not\\s+exceed\\s+|should\\s+not\\s+be\\s+more\\s+than\\s+|not\\s+exceeding\\s+|\\bage\\s*[:\\-]\\s*|\\bmaximum\\s+)(\\d{2})\\s*(?:years?|yrs?)\\b");
-        Matcher mNar = pNarrative.matcher(head);
+        Matcher mNar = Pattern.compile(
+                "(?i)(?:(?:upper|maximum|max\\.?)\\s+age\\s*(?:limit)?[^.\\n]{0,65}?(?:is|are|:|\\-|exceed|than)?\\s*|shall\\s+not\\s+exceed\\s+|should\\s+not\\s+be\\s+more\\s+than\\s+|not\\s+exceeding\\s+|\\bage\\s*[:\\-]\\s*|\\bmaximum\\s+)(\\d{2})\\s*(?:years?|yrs?)\\b"
+        ).matcher(head);
         while (mNar.find()) {
-            String ctxBefore = head.substring(Math.max(0, mNar.start() - 35), mNar.end()).toLowerCase();
-            String ctxAfter = head.substring(mNar.end(), Math.min(head.length(), mNar.end() + 35)).toLowerCase();
+            String ctxBefore = head.substring(Math.max(0, mNar.start() - 45), mNar.end()).toLowerCase();
+            String ctxAfter = head.substring(mNar.end(), Math.min(head.length(), mNar.end() + 45)).toLowerCase();
             if (isNonAgeLimitContext(ctxBefore + " " + ctxAfter)) continue;
 
             int age = Integer.parseInt(mNar.group(1));
@@ -325,15 +341,14 @@ public class PdfExtractionService {
             }
         }
 
-        Pattern pTableHeader = Pattern.compile("(?i)(?:upper\\s+age\\s+limit|maximum\\s+age)");
-        Matcher mHeader = pTableHeader.matcher(head);
+        Matcher mHeader = Pattern.compile("(?i)(?:upper\\s+age\\s+limit|maximum\\s+age)").matcher(head);
         while (mHeader.find()) {
             int windowEnd = Math.min(head.length(), mHeader.end() + 1200);
             String tableSlice = head.substring(mHeader.end(), windowEnd);
             Matcher mCell = Pattern.compile("(?i)\\b(\\d{2})\\s*(?:[^\\d\\s]{1,15}\\s*/\\s*)?(?:years?|yrs?)\\b").matcher(tableSlice);
             while (mCell.find()) {
-                String before = tableSlice.substring(Math.max(0, mCell.start() - 35), mCell.end()).toLowerCase();
-                String after = tableSlice.substring(mCell.end(), Math.min(tableSlice.length(), mCell.end() + 40)).toLowerCase();
+                String before = tableSlice.substring(Math.max(0, mCell.start() - 45), mCell.end()).toLowerCase();
+                String after = tableSlice.substring(mCell.end(), Math.min(tableSlice.length(), mCell.end() + 45)).toLowerCase();
                 if (isNonAgeLimitContext(before + " " + after)) continue;
                 int age = Integer.parseInt(mCell.group(1));
                 if (age < 21 || age > 62) continue;
@@ -362,7 +377,7 @@ public class PdfExtractionService {
         return after.matches("^\\s*(?:\\(\\s*)?(?:for\\s+|in\\s+case\\s+of\\s+)?(?:obc|sc\\b|st\\b|pwbd|pwd|reserved|widow|central|dept).*")
                 || after.contains("reserved for") || after.contains("sc category") || after.contains("st category") || after.contains("obc category")
                 || before.contains("reserved for") || before.contains("obc-") || before.contains("sc-")
-                || before.contains("widows") || before.contains("divorced");
+                || before.contains("widow") || before.contains("divorced") || before.contains("separated");
     }
 
     private boolean isNonAgeLimitContext(String lowerCtx) {
@@ -371,13 +386,13 @@ public class PdfExtractionService {
                 || lowerCtx.contains("extend") || lowerCtx.contains("period")
                 || lowerCtx.contains("retire") || lowerCtx.contains("bond")
                 || lowerCtx.contains("cooling off") || lowerCtx.contains("duration")
-                || lowerCtx.contains("widow") || lowerCtx.contains("divorced");
+                || lowerCtx.contains("widow") || lowerCtx.contains("divorced")
+                || lowerCtx.contains("separated");
     }
 
     public Double extractMinPercentage(String text) {
         if (text == null) return null;
-        Pattern p = Pattern.compile("(?i)([^.\\n]{0,45})(?:minimum(?:\\s+of)?|aggregate|at\\s*least|not\\s+less\\s+than|securing|secured|with)\\s+(\\d{2}(?:\\.\\d)?)\\s*%([^.\\n]{0,45})");
-        Matcher m = p.matcher(text);
+        Matcher m = Pattern.compile("(?i)([^.\\n]{0,45})(?:minimum(?:\\s+of)?|aggregate|at\\s*least|not\\s+less\\s+than|securing|secured|with)\\s+(\\d{2}(?:\\.\\d)?)\\s*%([^.\\n]{0,45})").matcher(text);
         while (m.find()) {
             String ctx = ((m.group(1) != null ? m.group(1) : "") + " " + (m.group(3) != null ? m.group(3) : "")).toLowerCase();
             if (isNonAcademicPercentageContext(ctx)) continue;
@@ -385,7 +400,6 @@ public class PdfExtractionService {
             if (val >= 45.0 && val <= 90.0) return val;
         }
 
-        // Standard Central Govt / PSU equivalence: First Class in Engineering/PG/Graduation = 60%
         Matcher mFirst = Pattern.compile("(?i)(?:b\\.?e\\.?|b\\.?\\s*tech|degree|m\\.?sc|mca|graduate|engineering|diploma)[^.\\n]{0,110}\\bfirst\\s+class\\b|\\bfirst\\s+class\\b[^.\\n]{0,80}(?:b\\.?e\\.?|b\\.?\\s*tech|degree|aggregate)").matcher(text);
         if (mFirst.find()) {
             String snippet = mFirst.group(0).toLowerCase();
@@ -402,7 +416,6 @@ public class PdfExtractionService {
     public Double extractRelaxedMinPercentage(String text, Double baseMinPct) {
         if (text == null || baseMinPct == null) return null;
         String lower = text.toLowerCase();
-        // e.g. "FIRST CLASS ... for UR, OBC and EWS and PASS CLASS for PwBD and SC"
         if (lower.contains("pass class for") && (lower.contains("sc") || lower.contains("st") || lower.contains("pwbd"))) {
             return 45.0;
         }
@@ -447,37 +460,130 @@ public class PdfExtractionService {
         return null;
     }
 
+    /**
+     * General multi-post / table-aware educational qualification extractor.
+     * Collects ALL distinct qualification clauses across headings and eligibility sections
+     * so single-post AND multi-post advertisements are captured without hardcoding.
+     */
     public String extractQualification(String text) {
         if (text == null || text.isBlank()) return null;
 
-        // Pattern 1: Structured section headings ("1. Qualification:", "EDUCATIONAL QUALIFICATION ...", "Essential Qualification:")
-        Pattern p = Pattern.compile(
-                "(?i)(?:\\d+\\.\\d*\\s+)?(?:essential\\s+qualifications?|educational\\s+qualifications?|minimum\\s+educational\\s+qualification|qualification\\s*:|eligibility\\s+criteria\\s*:)\\s*(?:\\([a-z]\\)\\s*educational\\s*:)?\\s*[:\\-]?\\s*([^\\n]{15,360})");
-        Matcher m = p.matcher(text);
-        while (m.find()) {
-            String candidate = m.group(1).replaceAll("\\s+", " ").trim();
-            String lower = candidate.toLowerCase();
-            // Reject table header strings that accidentally start with "No. of Posts", "Upper age limit", "Job requirement"
-            if (lower.startsWith("no. of post") || lower.startsWith("upper age limit")
-                    || lower.startsWith("experience") || lower.startsWith("and job requirement")
-                    || lower.startsWith("course discipline") || lower.startsWith("/post /")) {
-                continue;
+        List<String> clauses = new ArrayList<>();
+        Set<String> seenPrefixes = new HashSet<>();
+
+        // Pass 1: Collect ALL explicit Essential / Educational / Minimum Qualification headings in document
+        Matcher mHead = Pattern.compile(
+                "(?i)(?:\\bessential\\s+qualifications?(?:\\s*(?:&|and)\\s*experience)?|\\beducational\\s+qualifications?(?:\\s*&\\s*certification[^:\\n]{0,45})?|\\bminimum\\s+(?:educational\\s+)?qualification|\\bqualification\\s*:)"
+        ).matcher(text);
+        while (mHead.find()) {
+            int end = Math.min(text.length(), mHead.end() + 720);
+            String rawSlice = text.substring(mHead.end(), end);
+            String cleaned = cleanQualificationSlice(rawSlice, 560);
+            if (cleaned != null && looksLikeRealQualification(cleaned)) {
+                String key = cleaned.substring(0, Math.min(28, cleaned.length())).toLowerCase();
+                if (seenPrefixes.add(key)) {
+                    clauses.add(cleaned);
+                    if (clauses.size() >= 6) break;
+                }
             }
-            // Strip trailing boilerplate notes
-            candidate = candidate.replaceAll("(?i)\\s*Please\\s+Note\\s*:.*$", "").trim();
-            if (candidate.length() > 300) candidate = candidate.substring(0, 297) + "...";
-            if (candidate.length() >= 15) return candidate;
         }
 
-        // Pattern 2: Direct sentence describing required degrees (handles tables / SEBI / BEL / CSIR-CMERI / UPSC)
-        Matcher mDirect = Pattern.compile(
-                "(?i)(?:invites\\s+applications\\s+from[^.\\n]{10,220}(?:degree|b\\.?\\s*tech|b\\.?e|mbbs|diploma|cma|ca|graduate|matriculation)[^.\\n]{0,120}|ex-?servicemen,?\\s+jco\\s+in\\s+(?:army|the\\s+armed)[^#\\n]{10,160}|full\\s+time\\s+b\\.?\\s*tech[^.\\n]{10,220}|b\\.?e\\.?\\s*/\\s*b\\.?\\s*tech[^.\\n]{10,220}|graduate\\s+in\\s+any\\s+discipline[^.\\n]{0,140})").matcher(text);
-        if (mDirect.find()) {
-            String candidate = mDirect.group(0).replaceAll("\\s+", " ").trim();
-            if (candidate.length() > 300) candidate = candidate.substring(0, 297) + "...";
-            return candidate;
+        // Pass 2: Multi-tier "ELIGIBILITY CRITERIA:" degree bullets/items
+        if (clauses.isEmpty()) {
+            Matcher mCriteria = Pattern.compile("(?i)\\beligibility\\s+criteria\\s*:").matcher(text);
+            if (mCriteria.find()) {
+                int end = Math.min(text.length(), mCriteria.end() + 1400);
+                String block = text.substring(mCriteria.end(), end);
+                Matcher mItem = Pattern.compile("(?i)\\b(?:Graduate|Diploma|ITI)\\s+(?:Apprentices?\\s+)?candidates?[^\\n]{10,240}?(?:B\\.?\\s*E\\s*/\\s*B\\.?\\s*TECH|B\\.?\\s*SC,\\s*B\\.?\\s*COM|Diploma|ITI|Degree|MBBS|M\\.?\\s*Tech|M\\.?\\s*Sc|MCA)(?:[^.\\n]|\\.(?=\\d|[A-Za-z])){0,140}").matcher(block);
+                while (mItem.find()) {
+                    String cleaned = cleanQualificationSlice(mItem.group(0), 160);
+                    if (cleaned != null && looksLikeRealQualification(cleaned)) {
+                        String key = cleaned.substring(0, Math.min(28, cleaned.length())).toLowerCase();
+                        if (seenPrefixes.add(key)) {
+                            clauses.add(cleaned);
+                            if (clauses.size() >= 5) break;
+                        }
+                    }
+                }
+            }
         }
-        return null;
+
+        // Pass 3: Narrative opening invitation ("invites applications from professionals having a post graduate degree...")
+        if (clauses.isEmpty()) {
+            Matcher mDirect = Pattern.compile(
+                    "(?i)(?:invites\\s+applications\\s+from\\s+[^.\\n]{8,220}(?:degree|b\\.?\\s*tech|b\\.?e|mbbs|diploma|cma|ca|graduate|matriculation)[^.\\n]{0,120}|ex-?servicemen,?\\s+jco\\s+in\\s+(?:army|the\\s+armed)[^#\\n]{10,160}|full\\s+time\\s+b\\.?\\s*tech[^.\\n]{10,220}|b\\.?e\\.?\\s*/\\s*b\\.?\\s*tech[^.\\n]{10,220}|graduate\\s+in\\s+any\\s+discipline[^.\\n]{0,140})"
+            ).matcher(text);
+            if (mDirect.find()) {
+                String cleaned = cleanQualificationSlice(mDirect.group(0), 280);
+                if (cleaned != null) clauses.add(cleaned);
+            }
+        }
+
+        if (clauses.isEmpty()) return null;
+        if (clauses.size() == 1) {
+            String single = clauses.get(0);
+            return single.length() > 540 ? single.substring(0, 537) + "..." : single;
+        }
+        // Keep a concise balanced slice from every post so later posts (e.g. Driver, MTS, Diploma, ITI) are never clipped
+        List<String> compact = new ArrayList<>();
+        int perClauseCap = Math.max(80, 520 / clauses.size());
+        for (String c : clauses) {
+            compact.add(c.length() > perClauseCap ? c.substring(0, perClauseCap - 3).trim() + "..." : c);
+        }
+        String joined = String.join(" | ", compact);
+        return joined.length() > 560 ? joined.substring(0, 557) + "..." : joined;
+    }
+
+    private String cleanQualificationSlice(String slice, int softCap) {
+        if (slice == null) return null;
+        String s = slice.replaceAll("\\s+", " ").trim();
+        String lowerCheck = s.toLowerCase();
+        if (lowerCheck.startsWith("mentioned in ") || lowerCheck.startsWith("and relevant post")
+                || lowerCheck.contains("do not tally") || lowerCheck.startsWith("as above")) {
+            return null;
+        }
+        s = s.replaceAll("^(?i)[:\\-\\s/]+", "")
+             .replaceAll("^(?i)(?:and\\s+job\\s+requirement|job\\s+requirement|desirable\\s+qualification|essential\\s+qualification(?:\\s*\\([a-z]\\))?|\\([a-z]\\)\\s*educational\\s*:?|as\\s+indicated\\s+in\\s+part-[a-z][^\\n]{0,65}?\\bi\\.?e\\.?\\s*)+[:\\-\\s/]*", "")
+             .replaceAll("^(?i)(?:sl\\.?\\s*no\\.?|post\\s*(?:/\\s*grade)?|no\\.?\\s*of\\s*posts?|upper\\s+age\\s+limit[^\\n]{0,35}|qualification|discipline|course|percentage\\s+of\\s+marks|reservation|post\\s+code|medical\\s+officer\\s*\\(e-ii\\)|trainee\\s+engineer|for\\s+(?:deputy|senior)\\s+[^:]+:|/|\\s)+", "")
+             .replaceAll("^(?i)(?:(?:Electrical|Electronics|Civil|Computer\\s+Science|Mechanical)\\s+){2,}(?=Full\\s+Time|B\\.?\\s*E)", "")
+             .replaceAll("^(?:[a-z\\-.]{1,12}\\s+){1,3}(?=(?:Graduate|Full\\s+Time|Master|MBBS|Ex-))", "")
+             .trim();
+
+        String[] parts = s.split("(?i)(?:\\bPlease\\s+Note\\b|\\bJob\\s+Requirements?\\b|\\bDuties\\b|\\bAge\\s+Limit\\b|\\bHow\\s+to\\s+Apply\\b|\\bNote\\s*1\\b|\\bNote\\s*:)");
+        if (parts.length > 0 && parts[0].trim().length() >= 15) {
+            s = parts[0].trim();
+        }
+        if (s.contains("Desirable Qualification") && s.indexOf("Desirable Qualification") >= 18) {
+            s = s.substring(0, s.indexOf("Desirable Qualification")).trim();
+        }
+
+        if (s.length() > softCap) {
+            int cut = s.indexOf(';', 45);
+            if (cut > 45 && cut < softCap + 40) {
+                s = s.substring(0, cut).trim();
+            } else {
+                int dot = s.indexOf(". ", 120);
+                while (dot > 0 && dot < softCap + 40 && s.substring(Math.max(0, dot - 6), dot + 1).toLowerCase().matches(".*(?:engg|b\\.e|b\\.sc|etc|yrs)\\.$")) {
+                    dot = s.indexOf(". ", dot + 2);
+                }
+                if (dot > 120 && dot < softCap + 40) s = s.substring(0, dot + 1).trim();
+            }
+        }
+        return cleanExtractedText(s);
+    }
+
+    private boolean looksLikeRealQualification(String s) {
+        String l = " " + s.toLowerCase() + " ";
+        if (l.contains("no. of post") || l.contains("upper age limit") || l.contains("sl. no")
+                || l.contains("do not tally") || l.trim().equals("essential qualification")) {
+            return false;
+        }
+        return l.contains("b.e") || l.contains("b.tech") || l.contains("b. tech") || l.contains("engineering") || l.contains("engg")
+                || l.contains("degree") || l.contains("graduate") || l.contains("master") || l.contains("m.sc") || l.contains("mca")
+                || l.contains("m.tech") || l.contains("mbbs") || l.contains("doctor of medicine") || l.contains("dnb") || l.contains("psychology")
+                || l.contains("diploma") || l.contains("iti") || l.contains("matric") || l.contains("10th") || l.contains("12th")
+                || l.contains("10+2") || l.contains("ex-servicem") || l.contains("jco")
+                || l.matches(".*\\b(?:ca|cma|icwa)\\b.*") || l.contains("driving license") || l.contains("ph.d");
     }
 
     public String extractAdvtNumber(String text) {
@@ -508,10 +614,9 @@ public class PdfExtractionService {
 
         boolean explicitlyUrNoRelaxation =
                 lower.contains("obc/sc/st candidates applying against ur post will be considered on par with ur")
-                        || lower.contains("appl") && Pattern.compile("(?i)appl(?:y|ying)\\s+against\\s+(?:the\\s+)?unreserved\\s*\\(ur\\)\\s*vacanc(?:y|ies)\\s+will\\s+not\\s+be\\s+eligible\\s+for\\s+age\\s+relaxation").matcher(text).find()
+                        || Pattern.compile("(?i)appl(?:y|ying)\\s+against\\s+(?:the\\s+)?unreserved\\s*\\(ur\\)\\s*vacanc(?:y|ies)\\s+will\\s+not\\s+be\\s+eligible\\s+for\\s+age\\s+relaxation").matcher(text).find()
                         || lower.contains("deputation basis");
 
-        // Check explicit vacancy reservation tokens (e.g. "Reservation: UR-02", "OBC-07", "ST-02")
         boolean hasReservedSeats = Pattern.compile("(?i)\\b(?:OBC(?:\\s*\\(NCL\\))?|SC|ST|EWS)\\s*[:\\-]\\s*0?[1-9]\\d*\\b").matcher(text).find()
                 || Pattern.compile("(?i)relaxable\\s+for\\s+(?:SC|ST|OBC)").matcher(text).find()
                 || Pattern.compile("(?i)will\\s+be\\s+relaxed\\s+by\\s+\\d+\\s+years\\s+for\\s+OBC").matcher(text).find();

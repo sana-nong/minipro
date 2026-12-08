@@ -504,9 +504,6 @@ public class DataAggregationEngine {
                         "Refer BEL Detailed Advertisement PDF",
                         "Refer BEL detailed advertisement PDF for discipline-wise eligibility and experience."
                 );
-                if (title.toLowerCase().contains("apprentice")) {
-                    opp.setQualification("Graduate (B.E./B.Tech in ECE/Mech; B.Sc/B.Com/B.A./BBA/BMS), Diploma (ECE/EE/Mech), or ITI (NCVT/SCVT) passed on/after 01.01.2024");
-                }
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 if (closingDate != null) {
@@ -537,7 +534,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
-            linkCsirCorrigendums(results);
+            linkRelatedCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for BEL failed: {}", e.getMessage());
         }
@@ -604,11 +601,6 @@ public class DataAggregationEngine {
                         "Refer CSIR Official PDF",
                         "Refer CSIR official advertisement PDF for post-wise essential qualification and age limit."
                 );
-                if (pdfUrl.contains("combined_advt") || (title.toLowerCase().contains("security officer") && title.toLowerCase().contains("mts"))) {
-                    opp.setQualification("Multi-Post: Security Officer/Assistant (Ex-Servicemen JCO), Jr. Hindi Translator (Master's + Translation), Driver (10th + LMV/HMV), MTS (10th / Matriculation)");
-                    if (opp.getMinAge() == null) opp.setMinAge(18);
-                    if (opp.getMaxAge() == null) opp.setMaxAge(35);
-                }
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 if (parsedDate != null) {
@@ -639,7 +631,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
-            linkCsirCorrigendums(results);
+            linkRelatedCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for CSIR failed: {}", e.getMessage());
         }
@@ -704,9 +696,6 @@ public class DataAggregationEngine {
                         "Refer POWERGRID Official PDF",
                         "Refer official POWERGRID advertisement PDF for GATE paper & qualification requirements."
                 );
-                if (title.toLowerCase().contains("engineer trainee")) {
-                    opp.setQualification("Full Time B.E. / B.Tech / B.Sc (Engg.) in Electrical, Electronics, Civil, or Computer Science / IT with valid GATE score");
-                }
                 opp.setStartDate(startDate != null ? startDate : LocalDate.now());
 
                 if (closingDate != null) {
@@ -834,7 +823,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
-            linkCsirCorrigendums(results);
+            linkRelatedCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for UPSC failed: {}", e.getMessage());
         }
@@ -933,7 +922,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
-            linkCsirCorrigendums(results);
+            linkRelatedCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for DRDO RAC failed: {}", e.getMessage());
         }
@@ -1040,7 +1029,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
-            linkCsirCorrigendums(results);
+            linkRelatedCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for SEBI failed: {}", e.getMessage());
         }
@@ -1384,27 +1373,33 @@ public class DataAggregationEngine {
         opp.setApplicationFee(d.applicationFee != null ? d.applicationFee : fallbackFee);
     }
 
-    private void linkCsirCorrigendums(List<Opportunity> items) {
+    private void linkRelatedCorrigendums(List<Opportunity> items) {
         for (Opportunity corr : items) {
-            if (corr.getTitle() == null || !corr.getTitle().toLowerCase().contains("corrigendum")) continue;
+            String corrTitle = corr.getTitle() != null ? corr.getTitle().toLowerCase() : "";
+            if (!corrTitle.contains("corrigendum") && !corrTitle.contains("addendum")) continue;
+
             for (Opportunity main : items) {
                 if (main == corr) continue;
-                if (main.getTitle() != null && main.getTitle().toLowerCase().contains("corrigendum")) continue;
-                boolean sameAdvt = (corr.getNotificationReference() != null
-                        && corr.getNotificationReference().equalsIgnoreCase(main.getNotificationReference()))
-                        || (corr.getTitle().toLowerCase().contains("security officer")
-                            && main.getTitle() != null && main.getTitle().toLowerCase().contains("security officer"));
-                if (sameAdvt) {
-                    corr.setQualification(main.getQualification());
-                    corr.setMinAge(main.getMinAge());
-                    corr.setMaxAge(main.getMaxAge());
-                    corr.setMinPercentage(main.getMinPercentage());
-                    corr.setRelaxedMinPercentage(main.getRelaxedMinPercentage());
-                    corr.setEligibleCategories(main.getEligibleCategories());
+                String mainTitle = main.getTitle() != null ? main.getTitle().toLowerCase() : "";
+                if (mainTitle.contains("corrigendum") || mainTitle.contains("addendum")) continue;
+
+                boolean sameRef = corr.getNotificationReference() != null
+                        && !corr.getNotificationReference().isBlank()
+                        && corr.getNotificationReference().equalsIgnoreCase(main.getNotificationReference());
+                String strippedCorr = corrTitle.replaceFirst("(?i)^(?:corrigendum|addendum)\\s*(?:for|to|:|-)?\\s*", "").trim();
+                boolean overlappingTitle = strippedCorr.length() > 15 && mainTitle.contains(strippedCorr.substring(0, Math.min(32, strippedCorr.length())));
+
+                if (sameRef || overlappingTitle) {
+                    if (main.getQualification() != null) corr.setQualification(main.getQualification());
+                    if (main.getMinAge() != null) corr.setMinAge(main.getMinAge());
+                    if (main.getMaxAge() != null) corr.setMaxAge(main.getMaxAge());
+                    if (main.getMinPercentage() != null) corr.setMinPercentage(main.getMinPercentage());
+                    if (main.getRelaxedMinPercentage() != null) corr.setRelaxedMinPercentage(main.getRelaxedMinPercentage());
+                    if (main.getEligibleCategories() != null) corr.setEligibleCategories(main.getEligibleCategories());
                     corr.setUrOnlyPost(main.getUrOnlyPost());
                     corr.setPwbdSuitable(main.getPwbdSuitable());
-                    corr.setApplicationFee(main.getApplicationFee());
-                    corr.setEligibilityCriteria(main.getEligibilityCriteria());
+                    if (main.getApplicationFee() != null) corr.setApplicationFee(main.getApplicationFee());
+                    if (main.getEligibilityCriteria() != null) corr.setEligibilityCriteria(main.getEligibilityCriteria());
                     break;
                 }
             }

@@ -28,7 +28,7 @@ public class Opportunity {
     @Column(nullable = false, length = 50)
     private OpportunityCategory category;
 
-    @Column(nullable = false, length = 400)
+    @Column(nullable = false, length = 600)
     private String qualification;
 
     @Column(length = 200)
