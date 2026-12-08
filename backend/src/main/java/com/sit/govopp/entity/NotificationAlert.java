@@ -36,6 +36,9 @@ public class NotificationAlert {
     @Column(nullable = false)
     private Boolean isRead = false;
 
+    @Column(nullable = false)
+    private Boolean emailSent = false;
+
     @Column(unique = true, length = 255)
     private String uniqueAlertKey;
 
@@ -47,6 +50,7 @@ public class NotificationAlert {
     public void prePersist() {
         if (this.createdAt == null) this.createdAt = LocalDateTime.now();
         if (this.isRead == null) this.isRead = false;
+        if (this.emailSent == null) this.emailSent = false;
     }
 
     public Long getId() { return id; }
@@ -75,6 +79,9 @@ public class NotificationAlert {
 
     public Boolean getIsRead() { return Boolean.TRUE.equals(isRead); }
     public void setIsRead(Boolean isRead) { this.isRead = isRead; }
+
+    public Boolean getEmailSent() { return Boolean.TRUE.equals(emailSent); }
+    public void setEmailSent(Boolean emailSent) { this.emailSent = emailSent != null ? emailSent : false; }
 
     public String getUniqueAlertKey() { return uniqueAlertKey; }
     public void setUniqueAlertKey(String uniqueAlertKey) { this.uniqueAlertKey = uniqueAlertKey; }

@@ -159,3 +159,29 @@ export async function fetchDigestPreview(userIdentifier = 'student@sit.ac.in') {
   if (!res.ok) throw new Error('Failed to load digest preview');
   return res.json();
 }
+
+export async function fetchEmailStatus() {
+  const res = await fetch(`${API_BASE}/notifications/email-status`);
+  if (!res.ok) throw new Error('Failed to check email status');
+  return res.json();
+}
+
+export async function saveRuntimeSmtpConfig(smtpConfig) {
+  const res = await fetch(`${API_BASE}/notifications/smtp-config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(smtpConfig)
+  });
+  if (!res.ok) throw new Error('Failed to configure SMTP sender');
+  return res.json();
+}
+
+export async function sendNotificationEmailNow(emailAddress, userIdentifier = 'student@sit.ac.in') {
+  const res = await fetch(`${API_BASE}/notifications/send-email?userIdentifier=${encodeURIComponent(userIdentifier)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ emailAddress })
+  });
+  if (!res.ok) throw new Error('Failed to dispatch email');
+  return res.json();
+}

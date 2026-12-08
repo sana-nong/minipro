@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { BookmarkCheck, Clock, ExternalLink, Trash2, Calendar, Bell, Mail, CheckCircle2, Save } from 'lucide-react';
+import { BookmarkCheck, Clock, ExternalLink, Trash2, Calendar, Bell, Mail, CheckCircle2, Save, Send, Settings } from 'lucide-react';
 import {
   updateBookmark,
   removeBookmark,
   fetchNotificationPreferences,
   updateNotificationPreferences,
-  fetchDigestPreview
+  fetchDigestPreview,
+  fetchEmailStatus,
+  saveRuntimeSmtpConfig,
+  sendNotificationEmailNow
 } from '../services/api';
 
 const STAGES = [
@@ -28,6 +31,11 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsSavedMsg, setPrefsSavedMsg] = useState('');
   const [digest, setDigest] = useState(null);
+  const [emailStatus, setEmailStatus] = useState({ configured: false, host: 'smtp.gmail.com', port: 587, senderEmail: '' });
+  const [showSmtpSetup, setShowSmtpSetup] = useState(false);
+  const [smtpForm, setSmtpForm] = useState({ host: 'smtp.gmail.com', port: 587, username: '', password: '' });
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailResultMsg, setEmailResultMsg] = useState(null);
 
   useEffect(() => {
     loadPrefsAndDigest();
@@ -35,12 +43,14 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
 
   const loadPrefsAndDigest = async () => {
     try {
-      const [p, d] = await Promise.all([
+      const [p, d, eStatus] = await Promise.all([
         fetchNotificationPreferences(),
-        fetchDigestPreview()
+        fetchDigestPreview(),
+        fetchEmailStatus()
       ]);
       setPrefs(p);
       setDigest(d);
+      setEmailStatus(eStatus);
     } catch (err) {
       console.error(err);
     }
@@ -99,6 +109,35 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
       console.error(err);
     } finally {
       setSavingPrefs(false);
+    }
+  };
+
+  const handleSaveSmtp = async (e) => {
+    e.preventDefault();
+    try {
+      const status = await saveRuntimeSmtpConfig(smtpForm);
+      setEmailStatus(status);
+      setShowSmtpSetup(false);
+      setSmtpForm(f => ({ ...f, password: '' }));
+      setEmailResultMsg({ ok: true, text: `SMTP sender connected (${status.senderEmail}). You can now send live emails!` });
+    } catch (err) {
+      setEmailResultMsg({ ok: false, text: err.message });
+    }
+  };
+
+  const handleSendEmailNow = async () => {
+    setSendingEmail(true);
+    setEmailResultMsg(null);
+    try {
+      const res = await sendNotificationEmailNow(prefs.emailAddress);
+      setEmailResultMsg({ ok: Boolean(res.sent), text: res.message });
+      if (!res.configured) {
+        setShowSmtpSetup(true);
+      }
+    } catch (err) {
+      setEmailResultMsg({ ok: false, text: err.message });
+    } finally {
+      setSendingEmail(false);
     }
   };
 
@@ -291,10 +330,83 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
       {/* Deadline Reminder Configuration & Automated Digest Preview */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.25rem' }}>
         <div style={{ background: 'white', border: '1px solid #cbd5e1', borderRadius: '12px', padding: '1.25rem' }}>
-          <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.75rem' }}>
-            <Bell size={18} color="#1e3a8a" />
-            Deadline Notification Preferences
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+            <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.45rem', margin: 0 }}>
+              <Bell size={18} color="#1e3a8a" />
+              Deadline Notification Preferences
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowSmtpSetup(prev => !prev)}
+              style={{
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                padding: '0.25rem 0.6rem',
+                borderRadius: '6px',
+                border: `1px solid ${emailStatus.configured ? '#86efac' : '#cbd5e1'}`,
+                background: emailStatus.configured ? '#dcfce7' : '#f8fafc',
+                color: emailStatus.configured ? '#166534' : '#334155',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                cursor: 'pointer'
+              }}
+            >
+              <Settings size={12} />
+              {emailStatus.configured ? `SMTP Active: ${emailStatus.senderEmail}` : 'Configure Gmail SMTP'}
+            </button>
+          </div>
+
+          {showSmtpSetup && (
+            <form onSubmit={handleSaveSmtp} style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '0.85rem', marginBottom: '0.85rem', display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#1e3a8a' }}>
+                SMTP Mail Sender Setup (Gmail: enable 2FA &amp; create a 16-char Google App Password)
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.5rem' }}>
+                <input
+                  type="text"
+                  className="filter-select"
+                  placeholder="SMTP Host (smtp.gmail.com)"
+                  value={smtpForm.host}
+                  onChange={(e) => setSmtpForm(f => ({ ...f, host: e.target.value }))}
+                  required
+                />
+                <input
+                  type="number"
+                  className="filter-select"
+                  placeholder="Port (587)"
+                  value={smtpForm.port}
+                  onChange={(e) => setSmtpForm(f => ({ ...f, port: Number(e.target.value) }))}
+                  required
+                />
+              </div>
+              <input
+                type="email"
+                className="filter-select"
+                placeholder="Sender Gmail / SMTP Username"
+                value={smtpForm.username}
+                onChange={(e) => setSmtpForm(f => ({ ...f, username: e.target.value }))}
+                required
+              />
+              <input
+                type="password"
+                className="filter-select"
+                placeholder="16-character Gmail App Password"
+                value={smtpForm.password}
+                onChange={(e) => setSmtpForm(f => ({ ...f, password: e.target.value }))}
+                required
+              />
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="submit" className="opp-primary-btn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.75rem' }}>
+                  Connect SMTP Sender
+                </button>
+                <button type="button" className="opp-icon-btn" onClick={() => setShowSmtpSetup(false)} style={{ fontSize: '0.78rem', padding: '0.4rem 0.75rem' }}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
           <form onSubmit={handleSavePreferences} style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             <div>
               <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>Candidate Alert Email</label>
@@ -338,14 +450,32 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
             <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', color: '#334155' }}>
               <input
                 type="checkbox"
+                checked={!!prefs.emailDigestEnabled}
+                onChange={(e) => setPrefs(p => ({ ...p, emailDigestEnabled: e.target.checked }))}
+              />
+              Automatically send scheduled deadline &amp; new-opening emails
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', color: '#334155' }}>
+              <input
+                type="checkbox"
                 checked={!!prefs.notifyOnNewSync}
                 onChange={(e) => setPrefs(p => ({ ...p, notifyOnNewSync: e.target.checked }))}
               />
               Alert me automatically when crawler discovers new openings
             </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <button type="submit" className="opp-primary-btn" disabled={savingPrefs}>
                 {savingPrefs ? 'Saving...' : 'Save Reminder Settings'}
+              </button>
+              <button
+                type="button"
+                className="sync-quick-btn"
+                onClick={handleSendEmailNow}
+                disabled={sendingEmail}
+                style={{ padding: '0.55rem 0.9rem', fontSize: '0.82rem' }}
+              >
+                <Send size={14} />
+                {sendingEmail ? 'Sending Email...' : 'Send Digest Email Now'}
               </button>
               {prefsSavedMsg && (
                 <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
@@ -353,6 +483,19 @@ export default function ApplicationTrackerView({ bookmarks, onRefreshBookmarks, 
                 </span>
               )}
             </div>
+            {emailResultMsg && (
+              <div style={{
+                padding: '0.55rem 0.75rem',
+                borderRadius: '8px',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                background: emailResultMsg.ok ? '#f0fdf4' : '#fef2f2',
+                border: `1px solid ${emailResultMsg.ok ? '#bbf7d0' : '#fecaca'}`,
+                color: emailResultMsg.ok ? '#166534' : '#991b1b'
+              }}>
+                {emailResultMsg.text}
+              </div>
+            )}
           </form>
         </div>
 

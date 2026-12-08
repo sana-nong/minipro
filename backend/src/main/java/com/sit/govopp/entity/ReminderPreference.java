@@ -1,6 +1,7 @@
 package com.sit.govopp.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -29,6 +30,7 @@ public class ReminderPreference {
     @Column(length = 250)
     private String preferredKeywords = "Engineering, Computer Science, Electronics, Research";
 
+    private LocalDate lastEmailSentDate;
     private LocalDateTime updatedAt;
 
     public ReminderPreference() {}
@@ -68,6 +70,9 @@ public class ReminderPreference {
 
     public String getPreferredKeywords() { return preferredKeywords; }
     public void setPreferredKeywords(String preferredKeywords) { this.preferredKeywords = preferredKeywords; }
+
+    public LocalDate getLastEmailSentDate() { return lastEmailSentDate; }
+    public void setLastEmailSentDate(LocalDate lastEmailSentDate) { this.lastEmailSentDate = lastEmailSentDate; }
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }

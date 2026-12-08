@@ -5,13 +5,17 @@ import com.sit.govopp.entity.Opportunity;
 import com.sit.govopp.entity.OpportunityCategory;
 import com.sit.govopp.repository.GovernmentSourceRepository;
 import com.sit.govopp.repository.OpportunityRepository;
+import com.sit.govopp.service.EmailNotificationService;
 import com.sit.govopp.service.PdfExtractionService;
 import com.sit.govopp.service.PdfExtractionService.ParsedNotificationDetails;
 import com.sit.govopp.service.SearchFilterService;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.lang.reflect.Proxy;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -84,6 +88,29 @@ class GeneralParserAndValidatorTest {
         assertFalse(check(validator, 101L, "Ex-Servicemen JCO", 28, 60.0, "PwD").isEligible());
         assertFalse(check(validator, 101L, "B.Tech Computer Science", 28, 80.0, "General").isEligible());
         assertTrue(check(validator, 101L, "Ex-Servicemen JCO", 28, 60.0, "General").isEligible());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void emailServiceHandlesConfigurationAndSafeValidation() {
+        ObjectProvider<org.springframework.mail.javamail.JavaMailSender> emptyProvider =
+                (ObjectProvider<org.springframework.mail.javamail.JavaMailSender>) Proxy.newProxyInstance(
+                        ObjectProvider.class.getClassLoader(),
+                        new Class<?>[]{ObjectProvider.class},
+                        (p, m, a) -> null
+                );
+        EmailNotificationService emailSvc = new EmailNotificationService(emptyProvider);
+        assertFalse(emailSvc.isConfigured());
+        Map<String, Object> noConfig = emailSvc.sendDigestHtmlEmail("student@sit.ac.in", Map.of("generatedAt", "2026-12-08", "urgentOpportunities", List.of()));
+        assertEquals(false, noConfig.get("sent"));
+        assertEquals(false, noConfig.get("configured"));
+
+        emailSvc.configureRuntimeSmtp("smtp.gmail.com", 587, "demo@gmail.com", "abcd efgh ijkl mnop");
+        assertTrue(emailSvc.isConfigured());
+        Map<String, Object> status = emailSvc.getStatus();
+        assertEquals(true, status.get("configured"));
+        assertEquals("demo@gmail.com", status.get("senderEmail"));
+        assertNull(status.get("password"));
     }
 
     private Opportunity buildOppFromParsed(Long id, String title, ParsedNotificationDetails d) {

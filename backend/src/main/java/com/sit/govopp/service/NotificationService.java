@@ -29,21 +29,33 @@ public class NotificationService {
     private final ReminderPreferenceRepository prefRepository;
     private final OpportunityRepository opportunityRepository;
     private final ApplicationBookmarkRepository bookmarkRepository;
+    private final EmailNotificationService emailNotificationService;
 
     public NotificationService(NotificationAlertRepository alertRepository,
                                ReminderPreferenceRepository prefRepository,
                                OpportunityRepository opportunityRepository,
-                               ApplicationBookmarkRepository bookmarkRepository) {
+                               ApplicationBookmarkRepository bookmarkRepository,
+                               EmailNotificationService emailNotificationService) {
         this.alertRepository = alertRepository;
         this.prefRepository = prefRepository;
         this.opportunityRepository = opportunityRepository;
         this.bookmarkRepository = bookmarkRepository;
+        this.emailNotificationService = emailNotificationService;
     }
 
     @Scheduled(fixedDelayString = "1800000", initialDelay = 20000)
     public void scheduledDeadlineCheck() {
         log.info("Running scheduled deadline reminder check (Objective 4)...");
-        generateAlertsForUser(DEFAULT_USER);
+        List<ReminderPreference> prefs = prefRepository.findAll();
+        if (prefs.isEmpty()) {
+            generateAlertsForUser(DEFAULT_USER);
+            dispatchScheduledEmailIfDue(DEFAULT_USER);
+            return;
+        }
+        for (ReminderPreference p : prefs) {
+            generateAlertsForUser(p.getUserIdentifier());
+            dispatchScheduledEmailIfDue(p.getUserIdentifier());
+        }
     }
 
     @Transactional
@@ -220,6 +232,57 @@ public class NotificationService {
         digest.put("trackedReminders", trackedReminders);
         digest.put("urgentOpportunities", urgentItems);
         return digest;
+    }
+
+    private void dispatchScheduledEmailIfDue(String userIdentifier) {
+        ReminderPreference pref = getOrCreatePreference(userIdentifier);
+        if (!Boolean.TRUE.equals(pref.getEmailDigestEnabled()) || !emailNotificationService.isConfigured()) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        List<NotificationAlert> allAlerts = alertRepository.findByUserIdentifierOrderByCreatedAtDesc(pref.getUserIdentifier());
+        boolean hasUnsentUrgent = allAlerts.stream()
+                .anyMatch(a -> !Boolean.TRUE.equals(a.getEmailSent())
+                        && ("URGENT_CLOSING".equals(a.getAlertType()) || "DEADLINE_REMINDER".equals(a.getAlertType())));
+        boolean dailyDue = pref.getLastEmailSentDate() == null || pref.getLastEmailSentDate().isBefore(today);
+
+        if (hasUnsentUrgent || dailyDue) {
+            sendDigestEmailNow(pref.getUserIdentifier(), null);
+        }
+    }
+
+    @Transactional
+    public Map<String, Object> sendDigestEmailNow(String userIdentifier, String overrideRecipient) {
+        String user = normalizeUser(userIdentifier);
+        ReminderPreference pref = getOrCreatePreference(user);
+        if (overrideRecipient != null && !overrideRecipient.isBlank() && overrideRecipient.contains("@")) {
+            pref.setEmailAddress(overrideRecipient.trim());
+            pref = prefRepository.save(pref);
+        }
+
+        generateAlertsForUser(user);
+        Map<String, Object> digest = buildDigestPreview(user);
+        Map<String, Object> result = emailNotificationService.sendDigestHtmlEmail(pref.getEmailAddress(), digest);
+        result.put("trackedCount", digest.get("trackedCount"));
+        result.put("urgentClosingCount", digest.get("urgentClosingCount"));
+
+        if (Boolean.TRUE.equals(result.get("sent"))) {
+            pref.setLastEmailSentDate(LocalDate.now());
+            prefRepository.save(pref);
+            List<NotificationAlert> alerts = alertRepository.findByUserIdentifierOrderByCreatedAtDesc(user);
+            alerts.stream().filter(a -> !Boolean.TRUE.equals(a.getEmailSent())).forEach(a -> a.setEmailSent(true));
+            alertRepository.saveAll(alerts);
+        }
+        return result;
+    }
+
+    public Map<String, Object> getEmailStatus() {
+        return emailNotificationService.getStatus();
+    }
+
+    public Map<String, Object> configureRuntimeSmtp(String host, Integer port, String username, String password) {
+        emailNotificationService.configureRuntimeSmtp(host, port, username, password);
+        return emailNotificationService.getStatus();
     }
 
     private String normalizeUser(String userIdentifier) {

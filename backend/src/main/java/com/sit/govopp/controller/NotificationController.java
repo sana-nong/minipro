@@ -63,4 +63,26 @@ public class NotificationController {
             @RequestParam(defaultValue = "student@sit.ac.in") String userIdentifier) {
         return ResponseEntity.ok(notificationService.buildDigestPreview(userIdentifier));
     }
+
+    @GetMapping("/email-status")
+    public ResponseEntity<Map<String, Object>> getEmailStatus() {
+        return ResponseEntity.ok(notificationService.getEmailStatus());
+    }
+
+    @PostMapping("/smtp-config")
+    public ResponseEntity<Map<String, Object>> configureSmtp(@RequestBody Map<String, Object> payload) {
+        String host = payload.get("host") != null ? String.valueOf(payload.get("host")) : "smtp.gmail.com";
+        Integer port = payload.get("port") != null ? Integer.valueOf(String.valueOf(payload.get("port"))) : 587;
+        String username = payload.get("username") != null ? String.valueOf(payload.get("username")) : "";
+        String password = payload.get("password") != null ? String.valueOf(payload.get("password")) : "";
+        return ResponseEntity.ok(notificationService.configureRuntimeSmtp(host, port, username, password));
+    }
+
+    @PostMapping("/send-email")
+    public ResponseEntity<Map<String, Object>> sendEmailNow(
+            @RequestParam(defaultValue = "student@sit.ac.in") String userIdentifier,
+            @RequestBody(required = false) Map<String, String> body) {
+        String overrideEmail = body != null ? body.get("emailAddress") : null;
+        return ResponseEntity.ok(notificationService.sendDigestEmailNow(userIdentifier, overrideEmail));
+    }
 }

@@ -68,6 +68,12 @@
             <version>3.0.3</version>
         </dependency>
 
+        <!-- JavaMail / SMTP Email Notification Delivery -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <!-- Test Starter -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
