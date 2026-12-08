@@ -269,19 +269,25 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
                         <td>{opportunity.qualification}</td>
                       </tr>
                       <tr>
-                        <th>Age Criteria & Relaxations</th>
+                        <th>Age Criteria &amp; Relaxations</th>
                         <td>
                           {opportunity.minAge != null || opportunity.maxAge != null
-                            ? `Minimum ${opportunity.minAge ?? 18} years, Maximum ${opportunity.maxAge ?? 'As per rules'} years (Statutory Central/State relaxations applicable)`
+                            ? `Minimum ${opportunity.minAge ?? 18} years, Maximum ${opportunity.maxAge ?? 'As per rules'} years${opportunity.urOnlyPost ? ' (Unreserved vacancy: no OBC/SC/ST relaxation)' : ' (Statutory relaxations applicable)'}`
                             : 'Refer Official Notification PDF for post-wise age limit & relaxations'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th>Category Reservation</th>
+                        <td>
+                          {opportunity.eligibleCategories || 'UR / EWS / OBC / SC / ST / PwBD as per GoI norms'}
                         </td>
                       </tr>
                       <tr>
                         <th>Minimum Qualifying Percentage</th>
                         <td>
                           {opportunity.minPercentage != null
-                            ? `${opportunity.minPercentage}% aggregate in qualifying degree`
-                            : 'As prescribed in Official Notification PDF (No fixed cutoff stated in summary)'}
+                            ? `${opportunity.minPercentage}% aggregate${opportunity.relaxedMinPercentage != null ? ` (${opportunity.relaxedMinPercentage}% / Pass Class for SC/ST/PwBD)` : ''}`
+                            : 'Pass Class / No fixed percentage cutoff stated in notice summary'}
                         </td>
                       </tr>
                     </tbody>
@@ -335,11 +341,30 @@ export default function OpportunityDetailModal({ opportunity, onClose, isBookmar
                 <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>Candidate Degree / Stream</label>
                 <input
                   type="text"
+                  list="candidate-qual-suggestions"
                   className="filter-select"
                   style={{ width: '100%', marginTop: '0.2rem' }}
                   value={candidateProfile.qualification}
                   onChange={(e) => setCandidateProfile(p => ({ ...p, qualification: e.target.value }))}
                 />
+                <datalist id="candidate-qual-suggestions">
+                  <option value="B.Tech / B.E in Computer Science" />
+                  <option value="B.Tech / B.E in Electronics & Communication" />
+                  <option value="B.Tech / B.E in Electrical Engineering" />
+                  <option value="B.Tech / B.E in Mechanical Engineering" />
+                  <option value="B.Tech / B.E in Civil Engineering" />
+                  <option value="M.Tech / M.E (Engineering)" />
+                  <option value="MCA / M.Sc (Computer Science)" />
+                  <option value="M.A / M.Sc Clinical Psychology" />
+                  <option value="B.Sc / B.Com / B.A Graduate" />
+                  <option value="CA / CMA Intermediate" />
+                  <option value="MBBS / MD / DNB (Medical)" />
+                  <option value="Diploma in Engineering" />
+                  <option value="ITI (NCVT / SCVT)" />
+                  <option value="10+2 / 12th Pass" />
+                  <option value="10th / Matriculation Pass" />
+                  <option value="Ex-Servicemen JCO (Security)" />
+                </datalist>
               </div>
 
               <div>

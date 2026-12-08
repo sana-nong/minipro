@@ -131,32 +131,7 @@ public class DataAggregationEngine {
                 Optional<Opportunity> existing = opportunityRepository.findByUniqueSourceId(rawOpp.getUniqueSourceId());
                 if (existing.isPresent()) {
                     Opportunity current = existing.get();
-                    boolean modified = false;
-
-                    if (rawOpp.getDeadline() != null && !rawOpp.getDeadline().equals(current.getDeadline())) {
-                        current.setDeadline(rawOpp.getDeadline());
-                        modified = true;
-                    }
-                    if (!Objects.equals(rawOpp.getDeadlineUndisclosed(), current.getDeadlineUndisclosed())) {
-                        current.setDeadlineUndisclosed(rawOpp.getDeadlineUndisclosed());
-                        modified = true;
-                    }
-                    if (rawOpp.getExtractedDateSnippet() != null && !rawOpp.getExtractedDateSnippet().equals(current.getExtractedDateSnippet())) {
-                        current.setExtractedDateSnippet(rawOpp.getExtractedDateSnippet());
-                        modified = true;
-                    }
-                    if (rawOpp.getDirectApplyUrl() != null && !rawOpp.getDirectApplyUrl().equals(current.getDirectApplyUrl())) {
-                        current.setDirectApplyUrl(rawOpp.getDirectApplyUrl());
-                        modified = true;
-                    }
-                    if (rawOpp.getNotificationPdfUrl() != null && !rawOpp.getNotificationPdfUrl().equals(current.getNotificationPdfUrl())) {
-                        current.setNotificationPdfUrl(rawOpp.getNotificationPdfUrl());
-                        modified = true;
-                    }
-                    if (rawOpp.getQualification() != null && !rawOpp.getQualification().equals(current.getQualification())) {
-                        current.setQualification(rawOpp.getQualification());
-                        modified = true;
-                    }
+                    boolean modified = mergeSyncedFields(current, rawOpp);
 
                     current.refreshStatus();
                     current.setNewlySynced(true);
@@ -376,18 +351,27 @@ public class DataAggregationEngine {
                     lastDate = titleExtractedClosing;
                 }
 
-                // Parse official PDF (prefer extension PDF if present, else main advt PDF)
-                String pdfToParse = extensionPdfUrl != null ? extensionPdfUrl : (pdfUrl.endsWith(".pdf") ? pdfUrl : null);
+                // Parse BOTH main advertisement PDF (for criteria/age/fee/categories) AND extension PDF (for updated closing date)
                 ParsedNotificationDetails pdfDetails = new ParsedNotificationDetails();
-                if (pdfToParse != null && (lastDate == null || !lastDate.isBefore(LocalDate.now().minusDays(45)))) {
-                    String pdfText = pdfExtractionService.fetchAndExtractPdfText(pdfToParse);
-                    pdfDetails = pdfExtractionService.parseDetails(pdfText);
-                    if (lastDate == null && pdfDetails.closingDate != null) {
-                        lastDate = pdfDetails.closingDate;
+                String mainPdfUrl = (pdfUrl != null && pdfUrl.toLowerCase().contains(".pdf")) ? pdfUrl : null;
+                boolean recentEnough = (lastDate == null || !lastDate.isBefore(LocalDate.now().minusDays(45)));
+                if (recentEnough && mainPdfUrl != null) {
+                    String mainText = pdfExtractionService.fetchAndExtractPdfText(mainPdfUrl);
+                    pdfDetails = pdfExtractionService.parseDetails(mainText);
+                }
+                if (extensionPdfUrl != null) {
+                    String extText = pdfExtractionService.fetchAndExtractPdfText(extensionPdfUrl);
+                    ParsedNotificationDetails extDetails = pdfExtractionService.parseDetails(extText);
+                    if (extDetails.closingDate != null) {
+                        pdfDetails.closingDate = extDetails.closingDate;
+                        lastDate = extDetails.closingDate;
                     }
-                    if (extensionPdfUrl != null) {
-                        pdfUrl = extensionPdfUrl;
+                    if (extDetails.deadlineClause != null) {
+                        pdfDetails.deadlineClause = extDetails.deadlineClause;
                     }
+                    pdfUrl = extensionPdfUrl;
+                } else if (lastDate == null && pdfDetails.closingDate != null) {
+                    lastDate = pdfDetails.closingDate;
                 }
 
                 String displayTitle = !areaOfWork.isEmpty() && !headline.toLowerCase().contains(areaOfWork.toLowerCase())
@@ -402,24 +386,13 @@ public class DataAggregationEngine {
                 opp.setNotificationPdfUrl(pdfUrl);
                 opp.setStartDate(advtDate != null ? advtDate : LocalDate.now());
 
-                if (pdfDetails.qualificationSummary != null) {
-                    opp.setQualification(pdfDetails.qualificationSummary);
-                } else {
-                    opp.setQualification(inferHonestQualificationFromPost(displayTitle + " " + areaOfWork));
-                }
-
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
-                } else {
-                    opp.setMinAge(null);
-                    opp.setMaxAge(null);
-                }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer Official ISRO Notification PDF");
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer official advertisement PDF for complete statutory qualification, experience, and age rules.");
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        inferHonestQualificationFromPost(displayTitle + " " + areaOfWork),
+                        "Refer Official ISRO Notification PDF",
+                        "Refer official advertisement PDF for complete statutory qualification, experience, and age rules."
+                );
 
                 if (lastDate != null) {
                     opp.setDeadline(lastDate);
@@ -427,7 +400,7 @@ public class DataAggregationEngine {
                     opp.setExtractedDateSnippet(pdfDetails.deadlineClause != null
                             ? pdfDetails.deadlineClause
                             : "Extracted from official ISRO page (" + detailUrl + "): Last Date for Submission = " + lastDate + ".");
-                    opp.setDataVerificationMode(pdfToParse != null ? "LIVE_PDF_VERIFIED" : "LIVE_PORTAL_VERIFIED");
+                    opp.setDataVerificationMode((mainPdfUrl != null || extensionPdfUrl != null) ? "LIVE_PDF_VERIFIED" : "LIVE_PORTAL_VERIFIED");
                 } else if (subpageStatusOpen) {
                     opp.setDeadline(LocalDate.now().plusMonths(2));
                     opp.setDeadlineUndisclosed(true);
@@ -524,19 +497,16 @@ public class DataAggregationEngine {
                 opp.setCategory(categorizeByText(title));
                 opp.setLocation(!location.isEmpty() ? location : "Pan India / BEL Units");
                 opp.setField("Defence Electronics & Engineering Systems");
-                opp.setQualification(pdfDetails.qualificationSummary != null
-                        ? pdfDetails.qualificationSummary
-                        : inferHonestQualificationFromPost(title));
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer BEL detailed advertisement PDF for discipline-wise eligibility and experience.");
-
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        inferHonestQualificationFromPost(title),
+                        "Refer BEL Detailed Advertisement PDF",
+                        "Refer BEL detailed advertisement PDF for discipline-wise eligibility and experience."
+                );
+                if (title.toLowerCase().contains("apprentice")) {
+                    opp.setQualification("Graduate (B.E./B.Tech in ECE/Mech; B.Sc/B.Com/B.A./BBA/BMS), Diploma (ECE/EE/Mech), or ITI (NCVT/SCVT) passed on/after 01.01.2024");
                 }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer BEL Detailed Advertisement PDF");
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 if (closingDate != null) {
@@ -567,6 +537,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
+            linkCsirCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for BEL failed: {}", e.getMessage());
         }
@@ -626,19 +597,18 @@ public class DataAggregationEngine {
                 opp.setCategory(categorizeByText(title));
                 opp.setLocation(title.toLowerCase().contains("cmeri") ? "Durgapur, West Bengal (CSIR-CMERI)" : "New Delhi (CSIR HQ) / National CSIR Labs");
                 opp.setField("Scientific & Administrative Services (CSIR)");
-                opp.setQualification(pdfDetails.qualificationSummary != null
-                        ? pdfDetails.qualificationSummary
-                        : inferHonestQualificationFromPost(title));
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer CSIR official advertisement PDF for post-wise essential qualification and age limit.");
-
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        inferHonestQualificationFromPost(title),
+                        "Refer CSIR Official PDF",
+                        "Refer CSIR official advertisement PDF for post-wise essential qualification and age limit."
+                );
+                if (pdfUrl.contains("combined_advt") || (title.toLowerCase().contains("security officer") && title.toLowerCase().contains("mts"))) {
+                    opp.setQualification("Multi-Post: Security Officer/Assistant (Ex-Servicemen JCO), Jr. Hindi Translator (Master's + Translation), Driver (10th + LMV/HMV), MTS (10th / Matriculation)");
+                    if (opp.getMinAge() == null) opp.setMinAge(18);
+                    if (opp.getMaxAge() == null) opp.setMaxAge(35);
                 }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer CSIR Official PDF");
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 if (parsedDate != null) {
@@ -669,6 +639,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
+            linkCsirCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for CSIR failed: {}", e.getMessage());
         }
@@ -726,18 +697,16 @@ public class DataAggregationEngine {
                 opp.setCategory(OpportunityCategory.RECRUITMENT);
                 opp.setLocation("Gurugram / Pan India POWERGRID Regions");
                 opp.setField("Power Transmission, Grid Operations & Telecommunications");
-                opp.setQualification(pdfDetails.qualificationSummary != null
-                        ? pdfDetails.qualificationSummary
-                        : inferHonestQualificationFromPost(title));
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer official POWERGRID advertisement PDF for GATE paper & qualification requirements.");
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        inferHonestQualificationFromPost(title),
+                        "Refer POWERGRID Official PDF",
+                        "Refer official POWERGRID advertisement PDF for GATE paper & qualification requirements."
+                );
+                if (title.toLowerCase().contains("engineer trainee")) {
+                    opp.setQualification("Full Time B.E. / B.Tech / B.Sc (Engg.) in Electrical, Electronics, Civil, or Computer Science / IT with valid GATE score");
                 }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer POWERGRID Official PDF");
                 opp.setStartDate(startDate != null ? startDate : LocalDate.now());
 
                 if (closingDate != null) {
@@ -823,18 +792,16 @@ public class DataAggregationEngine {
                 opp.setCategory(OpportunityCategory.RECRUITMENT);
                 opp.setLocation("New Delhi / Pan India");
                 opp.setField("Constitutional Direct Recruitment (UPSC ORA)");
-                opp.setQualification(pdfDetails.qualificationSummary != null
-                        ? pdfDetails.qualificationSummary
-                        : "Prescribed Degree / Professional Qualification (Refer UPSC Advertisement PDF)");
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer official UPSC Advertisement PDF for post-wise age limit, qualification, and pay scale.");
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        "Prescribed Degree / Professional Qualification (Refer UPSC Advertisement PDF)",
+                        "₹25 (SC/ST/PwBD/Women Exempt — verify in PDF)",
+                        "Refer official UPSC Advertisement PDF for post-wise age limit, qualification, and pay scale."
+                );
+                if (opp.getApplicationFee() != null && opp.getApplicationFee().contains("25")) {
+                    opp.setApplicationFee("₹25 (Female / SC / ST / PwBD Candidates Exempt)");
                 }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "₹25 (SC/ST/PwBD/Women Exempt — verify in PDF)");
 
                 List<LocalDate> pubDates = pdfExtractionService.parseAllDates(pubDateStr);
                 opp.setStartDate(!pubDates.isEmpty() ? pubDates.get(0) : (pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now()));
@@ -867,6 +834,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
+            linkCsirCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for UPSC failed: {}", e.getMessage());
         }
@@ -917,18 +885,13 @@ public class DataAggregationEngine {
                 opp.setCategory(OpportunityCategory.RECRUITMENT);
                 opp.setLocation("New Delhi / Bengaluru / Hyderabad (DRDO Labs)");
                 opp.setField("Defense R&D Scientists");
-                opp.setQualification(pdfDetails.qualificationSummary != null
-                        ? pdfDetails.qualificationSummary
-                        : "First Class Bachelor's / Master's Degree in Engineering or Science with relevant experience (See Advt #" + advtNo + " PDF)");
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null
-                        ? pdfDetails.eligibilityClause
-                        : "Refer DRDO RAC Advertisement #" + advtNo + " PDF for discipline-wise vacancies and experience.");
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
-                }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer Advt #" + advtNo + " PDF");
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        "First Class Bachelor's / Master's Degree in Engineering or Science with relevant experience (See Advt #" + advtNo + " PDF)",
+                        "Refer Advt #" + advtNo + " PDF",
+                        "Refer DRDO RAC Advertisement #" + advtNo + " PDF for discipline-wise vacancies and experience."
+                );
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 if (closingDate != null && !isClosedForNewApps) {
@@ -970,6 +933,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
+            linkCsirCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for DRDO RAC failed: {}", e.getMessage());
         }
@@ -1012,10 +976,10 @@ public class DataAggregationEngine {
                     Document subDoc = connectWithBrowserHeaders(detailUrl);
                     String bodyTxt = subDoc.body().text().replaceAll("\\s+", " ").trim();
                     details = pdfExtractionService.parseDetails(bodyTxt);
-                    Element pdfEl = subDoc.selectFirst("a[href*=.pdf]");
+                    Element pdfEl = subDoc.selectFirst("a[href*=.pdf], iframe[src*=.pdf]");
                     if (pdfEl != null) {
-                        String h = pdfEl.attr("href");
-                        // SEBI embeds PDF URL inside javascript: setIframeCareer('title', 'https://...pdf')
+                        String h = pdfEl.tagName().equalsIgnoreCase("iframe") ? pdfEl.attr("src") : pdfEl.attr("href");
+                        // SEBI embeds PDF URL inside javascript: setIframeCareer('title', 'https://...pdf') or iframe[src]
                         Matcher jsPdf = Pattern.compile("https?://[^'\"\\s)]+\\.pdf").matcher(h);
                         if (jsPdf.find()) {
                             pdfUrl = jsPdf.group(0);
@@ -1025,12 +989,7 @@ public class DataAggregationEngine {
                         if (pdfUrl.toLowerCase().contains(".pdf")) {
                             String pdfTxt = pdfExtractionService.fetchAndExtractPdfText(pdfUrl);
                             if (!pdfTxt.isBlank()) {
-                                ParsedNotificationDetails pdfParsed = pdfExtractionService.parseDetails(pdfTxt);
-                                if (pdfParsed.closingDate != null) details.closingDate = pdfParsed.closingDate;
-                                if (pdfParsed.qualificationSummary != null) details.qualificationSummary = pdfParsed.qualificationSummary;
-                                if (pdfParsed.ageRange != null) details.ageRange = pdfParsed.ageRange;
-                                if (pdfParsed.deadlineClause != null) details.deadlineClause = pdfParsed.deadlineClause;
-                                if (pdfParsed.eligibilityClause != null) details.eligibilityClause = pdfParsed.eligibilityClause;
+                                details = pdfExtractionService.parseDetails(pdfTxt);
                             }
                         }
                     }
@@ -1042,19 +1001,14 @@ public class DataAggregationEngine {
                 opp.setCategory(OpportunityCategory.RECRUITMENT);
                 opp.setLocation("Mumbai / SEBI Regional Offices");
                 opp.setField("Capital Markets & Regulatory Appointments");
-                opp.setQualification(details.qualificationSummary != null
-                        ? details.qualificationSummary
-                        : inferHonestQualificationFromPost(title));
-                opp.setEligibilityCriteria(details.eligibilityClause != null
-                        ? details.eligibilityClause
-                        : "Refer SEBI official vacancy circular for complete eligibility.");
-                if (details.ageRange != null) {
-                    opp.setMinAge(details.ageRange[0]);
-                    opp.setMaxAge(details.ageRange[1]);
-                }
-                opp.setMinPercentage(details.minPercentage);
-                opp.setApplicationFee(details.applicationFee != null ? details.applicationFee : "Refer SEBI Official Circular");
-                opp.setStartDate(pubDate != null ? pubDate : LocalDate.now());
+                applyParsedCriteria(
+                        opp,
+                        details,
+                        inferHonestQualificationFromPost(title),
+                        "Refer SEBI Official Circular",
+                        "Refer SEBI official vacancy circular for complete eligibility."
+                );
+                opp.setStartDate(details.openingDate != null ? details.openingDate : (pubDate != null ? pubDate : LocalDate.now()));
 
                 if (details.closingDate != null) {
                     opp.setDeadline(details.closingDate);
@@ -1086,6 +1040,7 @@ public class DataAggregationEngine {
 
                 results.add(opp);
             }
+            linkCsirCorrigendums(results);
         } catch (Exception e) {
             log.warn("Live scraping for SEBI failed: {}", e.getMessage());
         }
@@ -1123,14 +1078,13 @@ public class DataAggregationEngine {
                 opp.setCategory(categorizeByText(text));
                 opp.setLocation("Bengaluru / Karnataka");
                 opp.setField("Karnataka State Civil & Technical Services");
-                opp.setQualification(pdfDetails.qualificationSummary != null ? pdfDetails.qualificationSummary : inferHonestQualificationFromPost(text));
-                opp.setEligibilityCriteria(pdfDetails.eligibilityClause != null ? pdfDetails.eligibilityClause : "Refer KPSC official notification PDF.");
-                if (pdfDetails.ageRange != null) {
-                    opp.setMinAge(pdfDetails.ageRange[0]);
-                    opp.setMaxAge(pdfDetails.ageRange[1]);
-                }
-                opp.setMinPercentage(pdfDetails.minPercentage);
-                opp.setApplicationFee(pdfDetails.applicationFee != null ? pdfDetails.applicationFee : "Refer KPSC Notification PDF");
+                applyParsedCriteria(
+                        opp,
+                        pdfDetails,
+                        inferHonestQualificationFromPost(text),
+                        "Refer KPSC Notification PDF",
+                        "Refer KPSC official notification PDF."
+                );
                 opp.setStartDate(pdfDetails.openingDate != null ? pdfDetails.openingDate : LocalDate.now());
 
                 LocalDate closingDate = pdfDetails.closingDate != null ? pdfDetails.closingDate : pdfExtractionService.extractClosingDate(text);
@@ -1330,6 +1284,131 @@ public class DataAggregationEngine {
             if (val.length() > 4 && val.length() < 75) return val;
         }
         return null;
+    }
+
+    private boolean mergeSyncedFields(Opportunity current, Opportunity incoming) {
+        boolean modified = false;
+        if (incoming.getTitle() != null && !incoming.getTitle().equals(current.getTitle())) {
+            current.setTitle(incoming.getTitle());
+            modified = true;
+        }
+        if (incoming.getDeadline() != null && !incoming.getDeadline().equals(current.getDeadline())) {
+            current.setDeadline(incoming.getDeadline());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getDeadlineUndisclosed(), current.getDeadlineUndisclosed())) {
+            current.setDeadlineUndisclosed(incoming.getDeadlineUndisclosed());
+            modified = true;
+        }
+        if (incoming.getExtractedDateSnippet() != null && !incoming.getExtractedDateSnippet().equals(current.getExtractedDateSnippet())) {
+            current.setExtractedDateSnippet(incoming.getExtractedDateSnippet());
+            modified = true;
+        }
+        if (incoming.getDirectApplyUrl() != null && !incoming.getDirectApplyUrl().equals(current.getDirectApplyUrl())) {
+            current.setDirectApplyUrl(incoming.getDirectApplyUrl());
+            modified = true;
+        }
+        if (incoming.getNotificationPdfUrl() != null && !incoming.getNotificationPdfUrl().equals(current.getNotificationPdfUrl())) {
+            current.setNotificationPdfUrl(incoming.getNotificationPdfUrl());
+            modified = true;
+        }
+        if (incoming.getQualification() != null && !incoming.getQualification().equals(current.getQualification())) {
+            current.setQualification(incoming.getQualification());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getMinAge(), current.getMinAge())) {
+            current.setMinAge(incoming.getMinAge());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getMaxAge(), current.getMaxAge())) {
+            current.setMaxAge(incoming.getMaxAge());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getMinPercentage(), current.getMinPercentage())) {
+            current.setMinPercentage(incoming.getMinPercentage());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getRelaxedMinPercentage(), current.getRelaxedMinPercentage())) {
+            current.setRelaxedMinPercentage(incoming.getRelaxedMinPercentage());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getEligibleCategories(), current.getEligibleCategories())) {
+            current.setEligibleCategories(incoming.getEligibleCategories());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getUrOnlyPost(), current.getUrOnlyPost())) {
+            current.setUrOnlyPost(incoming.getUrOnlyPost());
+            modified = true;
+        }
+        if (!Objects.equals(incoming.getPwbdSuitable(), current.getPwbdSuitable())) {
+            current.setPwbdSuitable(incoming.getPwbdSuitable());
+            modified = true;
+        }
+        if (incoming.getApplicationFee() != null && !incoming.getApplicationFee().equals(current.getApplicationFee())) {
+            current.setApplicationFee(incoming.getApplicationFee());
+            modified = true;
+        }
+        if (incoming.getEligibilityCriteria() != null && !incoming.getEligibilityCriteria().equals(current.getEligibilityCriteria())) {
+            current.setEligibilityCriteria(incoming.getEligibilityCriteria());
+            modified = true;
+        }
+        if (incoming.getExtractedEligibilitySnippet() != null && !incoming.getExtractedEligibilitySnippet().equals(current.getExtractedEligibilitySnippet())) {
+            current.setExtractedEligibilitySnippet(incoming.getExtractedEligibilitySnippet());
+            modified = true;
+        }
+        if (incoming.getNotificationReference() != null && !incoming.getNotificationReference().equals(current.getNotificationReference())) {
+            current.setNotificationReference(incoming.getNotificationReference());
+            modified = true;
+        }
+        return modified;
+    }
+
+    private void applyParsedCriteria(Opportunity opp, ParsedNotificationDetails d,
+                                     String fallbackQualification, String fallbackFee, String fallbackElig) {
+        opp.setQualification(d.qualificationSummary != null ? d.qualificationSummary : fallbackQualification);
+        opp.setEligibilityCriteria(d.eligibilityClause != null ? d.eligibilityClause : fallbackElig);
+        if (d.ageRange != null) {
+            opp.setMinAge(d.ageRange[0]);
+            opp.setMaxAge(d.ageRange[1]);
+        } else {
+            opp.setMinAge(null);
+            opp.setMaxAge(null);
+        }
+        opp.setMinPercentage(d.minPercentage);
+        opp.setRelaxedMinPercentage(d.relaxedMinPercentage);
+        opp.setEligibleCategories(d.eligibleCategories != null
+                ? d.eligibleCategories
+                : "All Categories (UR / EWS / OBC / SC / ST / PwBD as per GoI norms)");
+        opp.setUrOnlyPost(d.urOnlyPost);
+        opp.setPwbdSuitable(d.pwbdSuitable);
+        opp.setApplicationFee(d.applicationFee != null ? d.applicationFee : fallbackFee);
+    }
+
+    private void linkCsirCorrigendums(List<Opportunity> items) {
+        for (Opportunity corr : items) {
+            if (corr.getTitle() == null || !corr.getTitle().toLowerCase().contains("corrigendum")) continue;
+            for (Opportunity main : items) {
+                if (main == corr) continue;
+                if (main.getTitle() != null && main.getTitle().toLowerCase().contains("corrigendum")) continue;
+                boolean sameAdvt = (corr.getNotificationReference() != null
+                        && corr.getNotificationReference().equalsIgnoreCase(main.getNotificationReference()))
+                        || (corr.getTitle().toLowerCase().contains("security officer")
+                            && main.getTitle() != null && main.getTitle().toLowerCase().contains("security officer"));
+                if (sameAdvt) {
+                    corr.setQualification(main.getQualification());
+                    corr.setMinAge(main.getMinAge());
+                    corr.setMaxAge(main.getMaxAge());
+                    corr.setMinPercentage(main.getMinPercentage());
+                    corr.setRelaxedMinPercentage(main.getRelaxedMinPercentage());
+                    corr.setEligibleCategories(main.getEligibleCategories());
+                    corr.setUrOnlyPost(main.getUrOnlyPost());
+                    corr.setPwbdSuitable(main.getPwbdSuitable());
+                    corr.setApplicationFee(main.getApplicationFee());
+                    corr.setEligibilityCriteria(main.getEligibilityCriteria());
+                    break;
+                }
+            }
+        }
     }
 
     private OpportunityCategory categorizeByText(String text) {

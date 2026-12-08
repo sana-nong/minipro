@@ -46,6 +46,16 @@ public class Opportunity {
     private Integer minAge;
     private Integer maxAge;
     private Double minPercentage;
+    private Double relaxedMinPercentage;
+
+    @Column(length = 250)
+    private String eligibleCategories;
+
+    @Column(nullable = false)
+    private Boolean urOnlyPost = false;
+
+    @Column(nullable = false)
+    private Boolean pwbdSuitable = true;
 
     @Column(length = 300)
     private String applicationFee;
@@ -251,6 +261,38 @@ public class Opportunity {
 
     public void setMinPercentage(Double minPercentage) {
         this.minPercentage = minPercentage;
+    }
+
+    public Double getRelaxedMinPercentage() {
+        return relaxedMinPercentage;
+    }
+
+    public void setRelaxedMinPercentage(Double relaxedMinPercentage) {
+        this.relaxedMinPercentage = relaxedMinPercentage;
+    }
+
+    public String getEligibleCategories() {
+        return eligibleCategories;
+    }
+
+    public void setEligibleCategories(String eligibleCategories) {
+        this.eligibleCategories = eligibleCategories;
+    }
+
+    public Boolean getUrOnlyPost() {
+        return Boolean.TRUE.equals(urOnlyPost);
+    }
+
+    public void setUrOnlyPost(Boolean urOnlyPost) {
+        this.urOnlyPost = urOnlyPost != null ? urOnlyPost : false;
+    }
+
+    public Boolean getPwbdSuitable() {
+        return pwbdSuitable != null ? pwbdSuitable : true;
+    }
+
+    public void setPwbdSuitable(Boolean pwbdSuitable) {
+        this.pwbdSuitable = pwbdSuitable != null ? pwbdSuitable : true;
     }
 
     public String getApplicationFee() {

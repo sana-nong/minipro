@@ -260,6 +260,7 @@ public class DataLoader implements CommandLineRunner {
                 "NSP", "NSP-AY-2026-27-PORTAL"
         );
         nsp.setDeadlineUndisclosed(true);
+        nsp.setEligibleCategories("UR, EWS, OBC, SC, ST, PwBD (Scheme-specific norms)");
         nsp.setDataVerificationMode("OFFICIAL_PORTAL_SCHEME");
         list.add(nsp);
 
@@ -284,6 +285,7 @@ public class DataLoader implements CommandLineRunner {
                 "DST", "DST-INSPIRE-PORTAL-2026"
         );
         inspire.setDeadlineUndisclosed(true);
+        inspire.setEligibleCategories("UR, EWS, OBC, SC, ST, PwBD");
         inspire.setDataVerificationMode("OFFICIAL_PORTAL_SCHEME");
         list.add(inspire);
 
@@ -308,6 +310,7 @@ public class DataLoader implements CommandLineRunner {
                 "PMRF", "PMRF-OFFICIAL-PORTAL-2026"
         );
         pmrf.setDeadlineUndisclosed(true);
+        pmrf.setEligibleCategories("UR, EWS, OBC, SC, ST, PwBD");
         pmrf.setDataVerificationMode("OFFICIAL_PORTAL_SCHEME");
         list.add(pmrf);
 
@@ -332,6 +335,7 @@ public class DataLoader implements CommandLineRunner {
                 "NATS", "NATS-PORTAL-ROLLING-2026"
         );
         nats.setDeadlineUndisclosed(true);
+        nats.setEligibleCategories("UR, EWS, OBC, SC, ST, PwBD");
         nats.setDataVerificationMode("OFFICIAL_PORTAL_SCHEME");
         list.add(nats);
 
@@ -340,7 +344,7 @@ public class DataLoader implements CommandLineRunner {
         // Strictly marked EXPIRED so they appear only in Gazette Archive view.
         // =========================================================================
 
-        list.add(createArchive(
+        Opportunity hal = createArchive(
                 "HAL Management Trainee (Technical) — Executive Cadre [Gazette Archive 2023]",
                 "Hindustan Aeronautics Limited (HAL)",
                 OpportunityCategory.RECRUITMENT,
@@ -354,9 +358,12 @@ public class DataLoader implements CommandLineRunner {
                 "https://www.hal-india.co.in/career",
                 "Advt. No. HAL/CHRC-TM/RECT-01/2023",
                 "Archived Gazette Record: Online registration window was 02.08.2023 to 23.08.2023 (17:00 hrs).",
-                "Clause 3: B.E./B.Tech First Class (65% UR/OBC) in Aeronautical, Mechanical, Electrical, Electronics, or CS.",
+                "Clause 3: B.E./B.Tech First Class (65% UR/OBC, 55% SC/ST/PwD) in Aeronautical, Mechanical, Electrical, Electronics, or CS.",
                 "HAL Careers Portal", "HAL", "HAL-GAZETTE-ARCHIVE-2023-01"
-        ));
+        );
+        hal.setRelaxedMinPercentage(55.0);
+        hal.setEligibleCategories("UR, EWS, OBC, SC, ST, PwD");
+        list.add(hal);
 
         list.add(createArchive(
                 "NIC Scientist 'B' & Scientific/Technical Officer 'A' (598 Posts) [Gazette Archive 2023]",
@@ -478,6 +485,7 @@ public class DataLoader implements CommandLineRunner {
         opp.setPortalName(portalName);
         opp.setSourceAgency(agency);
         opp.setUniqueSourceId(uniqueId);
+        opp.setEligibleCategories("UR, EWS, OBC, SC, ST, PwBD");
         opp.setNewlySynced(false);
         return opp;
     }

@@ -113,7 +113,17 @@ export default function OpportunityCard({ opportunity, onSelect, isBookmarked, o
           </span>
           {opportunity.maxAge && (
             <span className="meta-chip">
-              Age: &le; {opportunity.maxAge} yrs
+              Age: {opportunity.minAge ? `${opportunity.minAge}–` : '≤ '}{opportunity.maxAge} yrs
+            </span>
+          )}
+          {opportunity.minPercentage != null && (
+            <span className="meta-chip">
+              Min: {opportunity.minPercentage}%{opportunity.relaxedMinPercentage != null ? ` (${opportunity.relaxedMinPercentage}% SC/PwD)` : ''}
+            </span>
+          )}
+          {opportunity.eligibleCategories && (
+            <span className="meta-chip" title="Category Reservation & Relaxation Norms">
+              Cat: {opportunity.eligibleCategories.length > 42 ? opportunity.eligibleCategories.slice(0, 40) + '…' : opportunity.eligibleCategories}
             </span>
           )}
           {opportunity.applicationFee && (
